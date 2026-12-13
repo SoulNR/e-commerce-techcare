@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Package, Search, ChevronRight, AlertCircle, Lock, X } from 'lucide-react';
+import { Package, Search, ChevronRight, AlertCircle, Lock, X, LogOut } from 'lucide-react';
 import { getOrders } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { formatIDR, formatDate } from '../utils/format';
@@ -24,7 +24,7 @@ function getOrderMeta(statusKey) {
 }
 
 export default function OrderHistoryPage({ onSelectOrder, onBackToShop }) {
-  const { user, isAdmin, isBuyer, isGuest, openAuthModal } = useAuth();
+  const { user, isAdmin, isBuyer, isGuest, openAuthModal, logout } = useAuth();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -122,9 +122,19 @@ export default function OrderHistoryPage({ onSelectOrder, onBackToShop }) {
               </p>
             </div>
             {!isGuest && (
-              <span className="text-[13px] text-[#6E6E73] tabular-nums">
-                {filteredOrders.length} pesanan
-              </span>
+              <div className="flex items-center gap-3">
+                <span className="text-[13px] text-[#6E6E73] tabular-nums">
+                  {filteredOrders.length} pesanan
+                </span>
+                <button
+                  type="button"
+                  onClick={logout}
+                  className="inline-flex items-center gap-1.5 h-[32px] px-3 rounded-[980px] bg-white text-[12px] font-medium text-[#1D1D1F] hover:text-[#D70015] ring-1 ring-black/[0.06] transition-colors cursor-pointer"
+                >
+                  <LogOut size={13} strokeWidth={1.8} />
+                  <span>Keluar</span>
+                </button>
+              </div>
             )}
           </div>
 
