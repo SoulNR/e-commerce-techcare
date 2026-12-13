@@ -143,9 +143,7 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
       )
       .join('');
 
-    const win = window.open('', '_blank', 'width=820,height=900');
-    if (!win) return;
-    win.document.write(`<!doctype html>
+    const blob = new Blob([`<!doctype html>
 <html lang="id">
 <head>
   <meta charset="utf-8" />
@@ -159,7 +157,9 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
     .totals{margin-top:18px;width:280px;margin-left:auto;font-size:14px;}
     .totals div{display:flex;justify-content:space-between;padding:5px 0;}
     .grand{border-top:1px solid #D2D2D7;margin-top:8px;padding-top:10px!important;font-size:16px;font-weight:700;}
-    @media print{body{padding:16px;}}
+    .actions{margin-top:28px;text-align:center;}
+    .btn{padding:10px 20px;border-radius:980px;border:none;background:#0071E3;color:#fff;font-size:14px;cursor:pointer;}
+    @media print{body{padding:16px;}.actions{display:none;}}
   </style>
 </head>
 <body>
@@ -205,11 +205,19 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
       <div class="grand"><span>Total Tagihan</span><span>${esc(formatIDR(order.total || 0))}</span></div>
     </div>
     <p style="margin-top:36px;font-size:11px;color:#86868B;text-align:center;">Dokumen invoice resmi TechCare · Garansi toko 30–90 hari.</p>
+    <div class="actions"><button class="btn" onclick="window.print()">Cetak / Simpan PDF</button></div>
   </div>
-  <script>window.onload = function(){ window.print(); };</script>
 </body>
-</html>`);
-    win.document.close();
+</html>`], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const opened = window.open(url, '_blank');
+    if (!opened) {
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Invoice-${order.nomorPesanan}.html`;
+      a.click();
+    }
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
   };
 
   const handleCopy = async (text, key) => {

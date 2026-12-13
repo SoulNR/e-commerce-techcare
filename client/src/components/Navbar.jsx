@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ShoppingBag, Search, X, Heart, User, SlidersHorizontal, ArrowRight, LogOut } from 'lucide-react';
+import { ShoppingBag, Search, X, Heart, User, SlidersHorizontal, ArrowRight } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { useWishlist } from '../context/WishlistContext';
@@ -15,7 +15,7 @@ import MenuOverlay from './MenuOverlay';
 export default function Navbar({ onNavigate, onQuickSearch, currentPage }) {
   const { totalItems, setIsCartOpen } = useCart();
   const { wishlistCount, setIsWishlistOpen } = useWishlist();
-  const { user, isAdmin, isGuest, openAuthModal, logout } = useAuth();
+  const { user, isAdmin, isGuest, openAuthModal } = useAuth();
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -175,27 +175,14 @@ export default function Navbar({ onNavigate, onQuickSearch, currentPage }) {
                 <span>Admin</span>
               </button>
             ) : (
-              <div className="hidden md:inline-flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => (isGuest ? openAuthModal('login') : handleLinkClick('orders'))}
-                  className="inline-flex items-center gap-1.5 px-2 h-8 text-[12px] tracking-[-0.01em] text-[#1D1D1F]/80 hover:text-[#1D1D1F] transition-colors cursor-pointer"
-                >
-                  <User size={14} strokeWidth={1.7} />
-                  <span className="max-w-[84px] truncate">{isGuest ? 'Masuk' : user?.name || 'Akun'}</span>
-                </button>
-                {!isGuest && (
-                  <button
-                    type="button"
-                    onClick={logout}
-                    aria-label="Keluar akun"
-                    title="Keluar akun"
-                    className="w-7 h-7 rounded-full flex items-center justify-center text-[#6E6E73] hover:text-[#D70015] hover:bg-[#F5F5F7] transition-colors cursor-pointer"
-                  >
-                    <LogOut size={13} strokeWidth={1.8} />
-                  </button>
-                )}
-              </div>
+              <button
+                type="button"
+                onClick={() => (isGuest ? openAuthModal('login') : handleLinkClick('orders'))}
+                className="hidden md:inline-flex items-center gap-1.5 px-2 h-8 text-[12px] tracking-[-0.01em] text-[#1D1D1F]/80 hover:text-[#1D1D1F] transition-colors cursor-pointer"
+              >
+                <User size={14} strokeWidth={1.7} />
+                <span className="max-w-[84px] truncate">{isGuest ? 'Masuk' : user?.name || 'Akun'}</span>
+              </button>
             )}
 
             {/* Bag Icon with Tiny Blue Badge (No black pill!) */}
