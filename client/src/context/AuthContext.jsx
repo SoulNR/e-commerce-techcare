@@ -154,6 +154,32 @@ export function AuthProvider({ children }) {
     const cleanEmail = sanitizeText(email, 190).toLowerCase();
     const cleanPass = String(password || '').trim();
 
+    // Client-side rate limit / brute-force protection (5 failed attempts = 60s lockout)
+    const LOCK_KEY = 'techcare_login_lock_v1';
+    const getLockState = () => {
+      try {
+        return JSON.parse(localStorage.getItem(LOCK_KEY) || '{"fails":0,"until":0}');
+      } catch {
+        return { fails: 0, until: 0 };
+      }
+    };
+    const lock = getLockState();
+    if (lock.until && Date.now() < lock.until) {
+      const waitSec = Math.ceil((lock.until - Date.now()) / 1000);
+      throw new Error(`Terlalu banyak percobaan gagal. Coba lagi dalam ${waitSec} detik.`);
+    }
+
+    const recordFailedAttempt = () => {
+      const nextFails = (lock.until && Date.now() >= lock.until ? 0 : lock.fails || 0) + 1;
+      if (nextFails >= 5) {
+        const until = Date.now() + 60 * 1000;
+        localStorage.setItem(LOCK_KEY, JSON.stringify({ fails: 0, until }));
+        throw new Error('Terlalu banyak percobaan gagal. Akun dikunci sementara 60 detik.');
+      }
+      localStorage.setItem(LOCK_KEY, JSON.stringify({ fails: nextFails, until: 0 }));
+      return 5 - nextFails;
+    };
+
     if (!isValidEmail(cleanEmail) || !cleanPass) {
       throw new Error('Masukkan alamat email yang valid dan password Anda.');
     }
@@ -179,7 +205,8 @@ export function AuthProvider({ children }) {
     const found = usersList.find((u) => u.email.toLowerCase() === cleanEmail);
 
     if (!found) {
-      throw new Error('Email atau password tidak sesuai. Silakan periksa kembali.');
+      const rem = recordFailedAttempt();
+      throw new Error(`Email atau password tidak sesuai. Sisa percobaan: ${rem}x.`);
     }
 
     if (found.isActive === false) {
@@ -188,9 +215,11 @@ export function AuthProvider({ children }) {
 
     const valid = await verifyPassword(cleanPass, found.passwordHash);
     if (!valid) {
-      throw new Error('Email atau password tidak sesuai. Silakan periksa kembali.');
+      const rem = recordFailedAttempt();
+      throw new Error(`Email atau password tidak sesuai. Sisa percobaan: ${rem}x.`);
     }
 
+    localStorage.removeItem(LOCK_KEY);
     const sessionUser = toPublicUser(found);
     finishAuthSuccess(sessionUser);
     return { success: true, user: sessionUser };

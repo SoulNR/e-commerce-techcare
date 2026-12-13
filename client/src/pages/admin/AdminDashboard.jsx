@@ -25,7 +25,8 @@ import {
   UserPlus,
   BarChart3,
   TrendingUp,
-  Clock
+  Clock,
+  Download
 } from 'lucide-react';
 import {
   getProducts,
@@ -76,6 +77,57 @@ export default function AdminDashboard({ onBackToShop }) {
 
   const [orderSearch, setOrderSearch] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState('all');
+  const [auditLogs, setAuditLogs] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('techcare_audit_logs_v1') || '[]');
+    } catch {
+      return [];
+    }
+  });
+
+  const recordAudit = (aksi, target) => {
+    const entry = {
+      id: Date.now(),
+      waktu: new Date().toISOString(),
+      aktor: user?.email || 'admin@techcare.id',
+      aksi,
+      target: String(target || '')
+    };
+    setAuditLogs((prev) => {
+      const next = [entry, ...prev].slice(0, 60);
+      try {
+        localStorage.setItem('techcare_audit_logs_v1', JSON.stringify(next));
+      } catch {
+        // ignore storage quota
+      }
+      return next;
+    });
+  };
+
+  const handleExportOrdersCsv = () => {
+    const escCsv = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+    const header = ['Invoice', 'Tanggal', 'Pembeli', 'Produk', 'Metode Bayar', 'Kurir', 'Resi', 'Total', 'Status'];
+    const rows = filteredAdminOrders.map((o) => [
+      o.nomorPesanan,
+      o.tanggal,
+      o.customer?.nama || '-',
+      (o.items || []).map((i) => `${i.nama} (${i.qty}x)`).join('; '),
+      o.metodeBayar || '-',
+      o.kurir || '-',
+      o.resi || '-',
+      o.total || 0,
+      o.status || o.statusKey
+    ]);
+    const csv = '\uFEFF' + [header, ...rows].map((r) => r.map(escCsv).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `laporan-penjualan-techcare-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    recordAudit('Export Laporan CSV', `${rows.length} pesanan`);
+  };
   const [previewProofModal, setPreviewProofModal] = useState(null);
 
   const [showAddDiscountModal, setShowAddDiscountModal] = useState(false);
@@ -277,6 +329,7 @@ export default function AdminDashboard({ onBackToShop }) {
 
   const handleVerifyPayment = async (orderId, action) => {
     await verifyOrderPayment(orderId, action);
+    recordAudit(action === 'approve' ? 'Setujui Pembayaran' : 'Tolak Pembayaran', orderId);
     showToast(
       action === 'approve'
         ? 'Pembayaran disetujui! Status pesanan kini DIBAYAR.'
@@ -406,6 +459,7 @@ export default function AdminDashboard({ onBackToShop }) {
   const handleDeleteProduct = async (id, nama) => {
     if (window.confirm(`Hapus produk "${nama}" dari katalog?`)) {
       await deleteProduct(id);
+      recordAudit('Hapus Produk', nama);
       showToast(`Produk "${nama}" dihapus.`);
       loadData();
     }
@@ -717,7 +771,8 @@ export default function AdminDashboard({ onBackToShop }) {
               { key: 'products', label: `Produk (${products.length})` },
               { key: 'categories', label: `Kategori (${collections.length})` },
               { key: 'discounts', label: `Kupon (${discounts.length})` },
-              { key: 'users', label: `Pengguna (${usersList.length})` }
+              { key: 'users', label: `Pengguna (${usersList.length})` },
+              { key: 'audit', label: `Audit Log (${auditLogs.length})` }
             ].map((tab) => {
               const isActive = activeTab === tab.key;
               return (
@@ -786,6 +841,14 @@ export default function AdminDashboard({ onBackToShop }) {
                   <option value="completed">Selesai</option>
                   <option value="cancelled">Dibatalkan</option>
                 </select>
+                <button
+                  type="button"
+                  onClick={handleExportOrdersCsv}
+                  className="inline-flex items-center justify-center gap-1.5 h-[38px] px-3.5 rounded-[10px] bg-[#1D1D1F] hover:bg-[#333336] text-white text-[13px] font-medium transition-colors cursor-pointer shrink-0"
+                >
+                  <Download size={14} strokeWidth={1.8} />
+                  <span>Export CSV</span>
+                </button>
               </div>
             </div>
 
@@ -1243,6 +1306,55 @@ export default function AdminDashboard({ onBackToShop }) {
                 </tbody>
               </table>
             </div>
+          </section>
+        )}
+
+        {/* TAB 6: AUDIT LOG */}
+        {activeTab === 'audit' && (
+          <section className="bg-white rounded-[22px] p-5 sm:p-7 shadow-[0_1px_3px_rgba(0,0,0,0.04)] ring-1 ring-black/[0.05] space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#E5E5EA]">
+              <div>
+                <h2 className="text-[19px] font-semibold tracking-[-0.015em] text-[#1D1D1F]">
+                  Audit Log Aktivitas Admin
+                </h2>
+                <p className="text-[13px] text-[#6E6E73] mt-0.5">
+                  Rekam jejak otomatis setiap perubahan pembayaran, status, produk, dan ekspor laporan.
+                </p>
+              </div>
+              {auditLogs.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuditLogs([]);
+                    localStorage.removeItem('techcare_audit_logs_v1');
+                  }}
+                  className="h-[34px] px-3.5 rounded-[980px] bg-[#F5F5F7] hover:bg-[#E8E8ED] text-[12px] font-medium text-[#1D1D1F] transition-colors cursor-pointer self-start sm:self-auto"
+                >
+                  Bersihkan Log
+                </button>
+              )}
+            </div>
+
+            {auditLogs.length === 0 ? (
+              <div className="py-10 text-center text-[13px] text-[#6E6E73]">
+                Belum ada aktivitas admin yang tercatat pada sesi ini.
+              </div>
+            ) : (
+              <div className="divide-y divide-[#E5E5EA]">
+                {auditLogs.map((log) => (
+                  <div key={log.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[13px]">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-2 h-2 rounded-full bg-[#0071E3] shrink-0" />
+                      <span className="font-semibold text-[#1D1D1F]">{log.aksi}</span>
+                      <span className="text-[#6E6E73] truncate">{log.target}</span>
+                    </div>
+                    <div className="text-[12px] text-[#86868B] tabular-nums shrink-0">
+                      {log.aktor} · {formatDate(log.waktu)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
         )}
 

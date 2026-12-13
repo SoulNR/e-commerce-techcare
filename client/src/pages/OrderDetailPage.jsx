@@ -8,7 +8,9 @@ import {
   AlertCircle,
   ChevronLeft,
   XCircle,
-  Lock
+  Lock,
+  Printer,
+  Download
 } from 'lucide-react';
 import {
   getOrderByNumber,
@@ -91,11 +93,124 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
       setCountdown(null);
       return;
     }
-    const updateTimer = () => setCountdown(getRemainingTime(order.paymentDeadline));
+    let autoCancelled = false;
+    const updateTimer = async () => {
+      const next = getRemainingTime(order.paymentDeadline);
+      setCountdown(next);
+      if (next?.expired && order.statusKey === 'pending' && !order.paymentProofUrl && !autoCancelled) {
+        autoCancelled = true;
+        try {
+          const res = await cancelOrder(order.nomorPesanan, 'Batas waktu pembayaran 24 jam telah habis.');
+          if (res?.success && res.data) setOrder(res.data);
+        } catch {
+          // ignore if already cancelled
+        }
+      }
+    };
     updateTimer();
     const interval = setInterval(updateTimer, 1000);
     return () => clearInterval(interval);
   }, [order?.paymentDeadline, order?.paymentStatus, order?.statusKey]);
+
+  const handlePrintInvoice = () => {
+    const esc = (v = '') =>
+      String(v)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    const isPaid = ['paid', 'processing', 'shipped', 'completed'].includes(order.statusKey);
+    const stampText = isPaid
+      ? 'LUNAS'
+      : order.statusKey === 'awaiting_verification'
+      ? 'MENUNGGU VERIFIKASI'
+      : order.statusKey === 'cancelled'
+      ? 'DIBATALKAN'
+      : 'MENUNGGU BAYAR';
+    const stampColor = isPaid ? '#1D7F3E' : order.statusKey === 'cancelled' ? '#D70015' : '#B64400';
+
+    const rowsHtml = (order.items || [])
+      .map(
+        (it) => `
+        <tr>
+          <td style="padding:10px 0;border-bottom:1px solid #E5E5EA;">
+            <div style="font-weight:600;color:#1D1D1F;">${esc(it.nama)}</div>
+            ${it.varian ? `<div style="font-size:12px;color:#6E6E73;margin-top:2px;">${esc(it.varian)}</div>` : ''}
+          </td>
+          <td style="padding:10px 8px;border-bottom:1px solid #E5E5EA;text-align:center;">${Number(it.qty || 1)}</td>
+          <td style="padding:10px 0;border-bottom:1px solid #E5E5EA;text-align:right;font-variant-numeric:tabular-nums;">${esc(formatIDR(Number(it.harga || 0) * Number(it.qty || 1)))}</td>
+        </tr>`
+      )
+      .join('');
+
+    const win = window.open('', '_blank', 'width=820,height=900');
+    if (!win) return;
+    win.document.write(`<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <title>Invoice ${esc(order.nomorPesanan)} — TechCare</title>
+  <style>
+    body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1D1D1F;margin:0;padding:36px;background:#fff;}
+    .wrap{max-width:700px;margin:0 auto;}
+    .top{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #D2D2D7;padding-bottom:20px;margin-bottom:24px;}
+    .stamp{display:inline-block;padding:6px 14px;border:2px solid ${stampColor};color:${stampColor};font-weight:700;font-size:12px;letter-spacing:.06em;border-radius:8px;}
+    table{width:100%;border-collapse:collapse;font-size:14px;}
+    .totals{margin-top:18px;width:280px;margin-left:auto;font-size:14px;}
+    .totals div{display:flex;justify-content:space-between;padding:5px 0;}
+    .grand{border-top:1px solid #D2D2D7;margin-top:8px;padding-top:10px!important;font-size:16px;font-weight:700;}
+    @media print{body{padding:16px;}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="top">
+      <div>
+        <div style="font-size:22px;font-weight:700;letter-spacing:-0.02em;">TechCare</div>
+        <div style="font-size:12px;color:#6E6E73;margin-top:4px;">Workshop Depok · Perangkat IT Terkurasi 32 Titik QC</div>
+      </div>
+      <div style="text-align:right;">
+        <div class="stamp">${stampText}</div>
+        <div style="font-size:13px;color:#6E6E73;margin-top:8px;">#${esc(order.nomorPesanan)}</div>
+        <div style="font-size:12px;color:#6E6E73;">${esc(formatDate(order.tanggal))}</div>
+      </div>
+    </div>
+    <div style="display:flex;justify-content:space-between;gap:20px;margin-bottom:24px;font-size:13px;">
+      <div>
+        <div style="color:#6E6E73;margin-bottom:4px;">Penerima</div>
+        <div style="font-weight:600;">${esc(canViewFullPII ? order.customer?.nama : maskName(order.customer?.nama))}</div>
+        <div style="color:#424245;">${esc(canViewFullPII ? order.customer?.alamat : maskAddress(order.customer?.alamat))}</div>
+      </div>
+      <div style="text-align:right;">
+        <div style="color:#6E6E73;margin-bottom:4px;">Metode &amp; Kurir</div>
+        <div style="font-weight:600;">${esc(order.metodeBayar || 'Transfer / QRIS')}</div>
+        <div style="color:#424245;">${esc(order.kurir || 'JNE Reguler')}${order.resi ? ` · Resi ${esc(order.resi)}` : ''}</div>
+      </div>
+    </div>
+    <table>
+      <thead>
+        <tr style="border-bottom:1px solid #D2D2D7;color:#6E6E73;font-size:12px;text-align:left;">
+          <th style="padding:8px 0;">Produk</th>
+          <th style="padding:8px;text-align:center;">Qty</th>
+          <th style="padding:8px 0;text-align:right;">Subtotal</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>
+    <div class="totals">
+      <div><span style="color:#6E6E73;">Subtotal</span><span>${esc(formatIDR(order.subtotal || 0))}</span></div>
+      <div><span style="color:#6E6E73;">Ongkos Kirim</span><span>${Number(order.ongkir) === 0 ? 'Gratis' : esc(formatIDR(order.ongkir || 0))}</span></div>
+      ${order.kodeUnik ? `<div><span style="color:#6E6E73;">Kode Unik</span><span>+${esc(formatIDR(order.kodeUnik))}</span></div>` : ''}
+      ${order.diskon ? `<div><span style="color:#1D7F3E;">Diskon</span><span style="color:#1D7F3E;">-${esc(formatIDR(order.diskon))}</span></div>` : ''}
+      <div class="grand"><span>Total Tagihan</span><span>${esc(formatIDR(order.total || 0))}</span></div>
+    </div>
+    <p style="margin-top:36px;font-size:11px;color:#86868B;text-align:center;">Dokumen invoice resmi TechCare · Garansi toko 30–90 hari.</p>
+  </div>
+  <script>window.onload = function(){ window.print(); };</script>
+</body>
+</html>`);
+    win.document.close();
+  };
 
   const handleCopy = async (text, key) => {
     try {
@@ -329,6 +444,15 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
                 </button>
                 <span>·</span>
                 <span>{formatDate(order.tanggal)}</span>
+                <span>·</span>
+                <button
+                  type="button"
+                  onClick={handlePrintInvoice}
+                  className="inline-flex items-center gap-1 text-[12px] font-medium text-[#0071E3] hover:underline cursor-pointer"
+                >
+                  <Printer size={12} />
+                  <span>Cetak Invoice</span>
+                </button>
               </div>
             </div>
 
@@ -514,6 +638,14 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
                   <p className="text-[13px] text-[#6E6E73]">
                     Scan QRIS sebesar <strong className="text-[#1D1D1F]">{formatIDR(order.total)}</strong>.
                   </p>
+                  <a
+                    href="/images/qris-techcare.svg"
+                    download={`QRIS-TechCare-${order.nomorPesanan}.svg`}
+                    className="inline-flex items-center gap-1.5 h-[34px] px-4 rounded-[980px] bg-[#F5F5F7] hover:bg-[#E8E8ED] text-[12px] font-medium text-[#1D1D1F] transition-colors"
+                  >
+                    <Download size={13} strokeWidth={1.8} />
+                    <span>Unduh QRIS</span>
+                  </a>
                 </div>
               ) : (
                 <div className="pt-1 flex items-center justify-between gap-3 border-t border-[#E5E5EA] pt-4">

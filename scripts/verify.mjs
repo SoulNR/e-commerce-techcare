@@ -161,6 +161,55 @@ await test('Server security helpers memvalidasi positive integer & sanitasi', ()
   assert.equal(serverSecurity.sanitizeText('<b>Test</b>'), 'bTest/b');
 });
 
+// 6. Extended Security, Shipping, Countdown & Business Logic Checks
+await test('Workshop Depok selalu gratis ongkir (Rp 0) untuk berat berapapun', () => {
+  const s = calculateShippingCost({ zoneId: 'jabodetabek', courierId: 'workshop', totalWeightGram: 5000, subtotal: 500000 });
+  assert.equal(s.cost, 0);
+});
+
+await test('Gratis ongkir JNE Reguler Jabodetabek untuk subtotal >= Rp 5.000.000', () => {
+  const s = calculateShippingCost({ zoneId: 'jabodetabek', courierId: 'jne_reg', totalWeightGram: 2000, subtotal: 5500000 });
+  assert.equal(s.cost, 0);
+});
+
+await test('Countdown pembayaran mendeteksi deadline kedaluwarsa dengan akurat', () => {
+  const past = new Date(Date.now() - 60000).toISOString();
+  const future = new Date(Date.now() + 3600000).toISOString();
+  assert.equal(getRemainingTime(past).expired, true);
+  assert.equal(getRemainingTime(future).expired, false);
+});
+
+await test('Format berat (gram vs kg) dan format IDR tampil konsisten', () => {
+  assert.equal(formatWeight(850), '850 gram');
+  assert.equal(formatWeight(2500), '2.5 kg');
+  assert.ok(formatIDR(7850000).includes('7.850.000'));
+});
+
+await test('Sanitasi XSS memblokir payload script, event handler, dan angle brackets', () => {
+  const xss = sanitizeText('<img src=x onerror=alert(1)>');
+  assert.equal(xss.includes('<'), false);
+  assert.equal(xss.includes('>'), false);
+});
+
+await test('Validasi password & email menolak input lemah dan format salah', () => {
+  assert.equal(isValidEmail('bukan-email'), false);
+  assert.equal(isStrongPassword('12345'), false);
+  assert.equal(isStrongPassword('aman123'), true);
+});
+
+await test('Server positive integer guard menolak angka melebihi batas maksimum', () => {
+  assert.equal(serverSecurity.isPositiveInt(51, 50), false);
+  assert.equal(serverSecurity.isPositiveInt(50, 50), true);
+});
+
+await test('Seluruh kupon demo memiliki kode, tipe, dan nilai diskon valid', () => {
+  for (const d of mockDiscounts) {
+    assert.ok(d.kode && d.kode.length >= 4);
+    assert.ok(['persen', 'nominal'].includes(d.tipe));
+    assert.ok(d.nilai > 0);
+  }
+});
+
 console.log(`\nTotal lulus: ${passed} pengujian.`);
 if (process.exitCode && process.exitCode !== 0) {
   process.exit(1);
