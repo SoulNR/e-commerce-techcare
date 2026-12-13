@@ -139,14 +139,16 @@ export function AuthProvider({ children }) {
   };
 
   const finishAuthSuccess = (sessionUser) => {
-    setUser(sessionUser);
+    const ttlMs = sessionUser?.role === 'admin' ? 2 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
+    const withExpiry = { ...sessionUser, expiresAt: Date.now() + ttlMs };
+    setUser(withExpiry);
     setIsAuthModalOpen(false);
     setAuthNotice('');
 
     if (pendingRedirectAction) {
       const fn = pendingRedirectAction;
       setPendingRedirectAction(null);
-      fn(sessionUser);
+      fn(withExpiry);
     }
   };
 

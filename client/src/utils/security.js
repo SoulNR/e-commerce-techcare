@@ -83,6 +83,17 @@ export function isValidPhone(phone) {
   return /^\d{9,15}$/.test(digits);
 }
 
-export function isStrongPassword(password) {
-  return String(password || '').trim().length >= 6;
+const COMMON_WEAK_PASSWORDS = new Set([
+  '123456', '12345678', '123456789', '1234567890',
+  'password', 'password1', 'qwerty123', 'admin123', 'buyer123', 'techcare123'
+]);
+
+export function isStrongPassword(password, email = '') {
+  const s = String(password || '').trim();
+  if (s.length < 8) return false;
+  if (!/[a-zA-Z]/.test(s) || !/\d/.test(s)) return false;
+  const lower = s.toLowerCase();
+  if (COMMON_WEAK_PASSWORDS.has(lower)) return false;
+  if (email && lower === String(email).trim().toLowerCase()) return false;
+  return true;
 }

@@ -597,6 +597,25 @@ export default function AdminDashboard({ onBackToShop }) {
             </button>
             <button
               type="button"
+              onClick={() => {
+                if (!window.confirm('Reset semua data demo (produk, pesanan, promo, audit log) ke kondisi awal?')) return;
+                [
+                  'techcare_products_v4',
+                  'techcare_collections_v4',
+                  'techcare_discounts_v4',
+                  'techcare_orders_v4',
+                  'techcare_audit_logs_v1',
+                  'techcare_login_lock_v1'
+                ].forEach((k) => localStorage.removeItem(k));
+                window.location.reload();
+              }}
+              className="h-[36px] px-3 rounded-[980px] bg-white ring-1 ring-black/[0.06] text-[12px] font-medium text-[#6E6E73] hover:text-[#1D1D1F] transition-colors cursor-pointer"
+              title="Reset data demo ke kondisi awal"
+            >
+              Reset Demo
+            </button>
+            <button
+              type="button"
               onClick={onBackToShop}
               className="h-[38px] px-4 rounded-[980px] bg-white hover:bg-[#EFEFF2] text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.04)] ring-1 ring-black/[0.06] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >

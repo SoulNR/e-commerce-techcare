@@ -237,7 +237,25 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
       return;
     }
     const reader = new FileReader();
-    reader.onloadend = () => setProofPreview(reader.result);
+    reader.onloadend = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxW = 800;
+        const scale = img.width > maxW ? maxW / img.width : 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          setProofPreview(canvas.toDataURL('image/jpeg', 0.72));
+        } else {
+          setProofPreview(reader.result);
+        }
+      };
+      img.onerror = () => setUploadError('File gambar tidak valid atau rusak.');
+      img.src = reader.result;
+    };
     reader.readAsDataURL(file);
   };
 

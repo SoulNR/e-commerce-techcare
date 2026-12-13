@@ -80,7 +80,7 @@ await test('Sanitasi XSS & validasi input berjalan ketat', () => {
   assert.equal(isValidEmail('bukan-email'), false);
   assert.equal(isValidPhone('081234567890'), true);
   assert.equal(isValidPhone('12345'), false);
-  assert.equal(isStrongPassword('123456'), true);
+  assert.equal(isStrongPassword('123456'), false);
   assert.equal(isStrongPassword('123'), false);
 });
 
@@ -191,10 +191,13 @@ await test('Sanitasi XSS memblokir payload script, event handler, dan angle brac
   assert.equal(xss.includes('>'), false);
 });
 
-await test('Validasi password & email menolak input lemah dan format salah', () => {
+await test('Validasi password & email menolak input lemah, sandi umum, dan format salah', () => {
   assert.equal(isValidEmail('bukan-email'), false);
   assert.equal(isStrongPassword('12345'), false);
-  assert.equal(isStrongPassword('aman123'), true);
+  assert.equal(isStrongPassword('aman123'), false);
+  assert.equal(isStrongPassword('admin123'), false);
+  assert.equal(isStrongPassword('12345678'), false);
+  assert.equal(isStrongPassword('TechCare99', 'user@techcare.id'), true);
 });
 
 await test('Server positive integer guard menolak angka melebihi batas maksimum', () => {

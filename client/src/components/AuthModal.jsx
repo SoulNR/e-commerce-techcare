@@ -178,10 +178,10 @@ export default function AuthModal() {
                 <input
                   type="password"
                   required
-                  minLength={6}
+                  minLength={authModalTab === 'register' ? 8 : 6}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Minimal 6 karakter"
+                  placeholder={authModalTab === 'register' ? 'Min. 8 karakter (huruf & angka)' : 'Masukkan password'}
                   className="w-full min-h-[44px] pl-10 pr-4 rounded-[12px] bg-[#F5F5F7] text-[15px] text-[#1D1D1F] placeholder:text-[#86868B] focus:outline-none focus:ring-2 focus:ring-[#0071E3]"
                 />
               </div>
