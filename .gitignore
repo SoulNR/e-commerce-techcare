@@ -42,3 +42,12 @@ client/dist-opsi-b/
 lighthouse-mobile.json
 *.mp4
 *.zip
+
+# Internal agent & demo notes (keep local only)
+AGENTS.md
+AUDIT.md
+CLAUDE.md
+GEMINI.md
+HANDOFF.md
+VIDEO-DEMO-SCRIPT.md
+YOUTUBE_DEMO_GUIDE.md

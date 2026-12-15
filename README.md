@@ -12,7 +12,7 @@ Proyek ini dibangun dengan pendekatan *mobile-first* & **PWA**, estetika monokro
 
 ### 1. Pengalaman Belanja Terstruktur (Multiuser Role)
 - **Guest (Tamu)**:
-  - Menjelajahi 15 katalog perangkat IT terkurasi, pencarian *real-time* (pencarian global & kolom pencarian cepat), filter kategori (*Semua*, *Laptop*, *RAM*, *SSD*, *Monitor*, *Aksesori*), serta *Filter Sheet* (merek, rentang harga, favorit, urutkan, dan mode Grid/Daftar).
+  - Menjelajahi 22 katalog perangkat IT terkurasi, pencarian *real-time* (pencarian global & kolom pencarian cepat), filter kategori (*Semua*, *Laptop*, *RAM*, *SSD*, *Monitor*, *Aksesori*), serta *Filter Sheet* (merek, rentang harga, favorit, urutkan, dan mode Grid/Daftar).
   - Melihat detail spesifikasi teknis lengkap, konfigurasi dinamis warna/RAM/SSD, serta standar pengecekan **32 titik QC**.
   - Memasukkan produk ke keranjang belanja (*Cart Drawer*) maupun daftar favorit (*Wishlist Drawer*).
   - **Pelacakan & Privasi Tamu**: Tamu dapat melacak status pesanan memakai nomor invoice/resi dengan penyamaran otomatis data pribadi (*PII masking*), dan wajib masuk/daftar sebelum menyelesaikan checkout.
@@ -21,10 +21,10 @@ Proyek ini dibangun dengan pendekatan *mobile-first* & **PWA**, estetika monokro
   - Akses *Checkout* dengan **kalkulator ongkir otomatis 8 zona wilayah Indonesia** (JNE, J&T, SiCepat, atau ambil di Workshop Depok), klaim voucher promo (`TECHCARE10`), serta unggah bukti transfer.
   - Pelacakan riwayat pesanan dengan filter segmen (*Semua*, *Diproses*, *Dikirim*, *Selesai*) dan progress bar real-time.
 - **Admin (Pengelola Toko)**:
-  - **Dashboard Eksekutif**: Ringkasan omzet lunas, pesanan perlu verifikasi bukti, peringatan stok menipis, distribusi status pesanan, dan inventaris produk aktif.
-  - **Manajemen Produk & Kategori IT**: Tambah, edit, dan hapus perangkat maupun kategori katalog.
-  - **Manajemen Promo, Kupon & Pengguna**: Menerbitkan voucher diskon (persentase atau nominal rupiah) serta mengelola peran akun (*Admin* / *Buyer*).
-  - **Manajemen Pesanan & Verifikasi**: Preview dan verifikasi bukti pembayaran (*Setujui / Tolak*), pembaruan status pesanan (*Menunggu Bayar → Verifikasi → Dibayar → Dikemas & QC → Dikirim → Selesai*), serta penginputan nomor resi pengiriman kurir.
+  - **Dashboard Eksekutif**: Ringkasan omzet lunas, pesanan perlu verifikasi bukti, peringatan stok menipis, distribusi status pesanan, inventaris produk aktif, serta **Backup DB (`.sql`)** & **Export Laporan (`.xlsx` / `.csv`)**.
+  - **Manajemen Produk, Kategori & Jasa IT**: Tambah, edit, impor/ekspor CSV produk, kelola kategori katalog, dan kelola tiket/booking layanan Jasa IT.
+  - **Manajemen Promo, Kupon & Pengguna**: Menerbitkan voucher diskon (persentase atau nominal rupiah), mengelola peran akun (*Admin* / *Buyer*), serta **Audit Log** aktivitas.
+  - **Manajemen Pesanan & Verifikasi**: Preview dan verifikasi bukti pembayaran (*Setujui / Tolak*), pembaruan status pesanan (*Menunggu Bayar → Verifikasi → Dibayar → Dikemas & QC → Dikirim → Selesai*), **Cetak Invoice PDF**, serta penginputan nomor resi pengiriman kurir.
 
 ### 2. Metode Pembayaran Lokal (UMKM Friendly — Simulasi)
 - **Transfer Bank**: Mendukung transfer ke rekening bank lokal (BCA & Mandiri) lengkap dengan **kode unik 3 digit**, **timer batas bayar 24 jam**, tombol salin nominal/rekening, dan unggah bukti bayar.
@@ -55,21 +55,14 @@ Proyek ini dibangun dengan pendekatan *mobile-first* & **PWA**, estetika monokro
 ### Deployment, Testing & Server
 - **Live Hosting**: Deployed di **aaPanel / Ubuntu Server** (`https://techcare.lippsrv.my.id`) dengan Nginx + Cloudflare, sekaligus dilengkapi konfigurasi **Netlify** (`netlify.toml`) & **Vercel** (`vercel.json`).
 - **Process Manager**: PM2 (`ecosystem.config.js`).
-- **Automated Testing**: `npm test` (8/8 pengujian keamanan, kalkulasi ongkir, format, dan katalog PASS).
+- **Automated Testing**: `npm test` (61/61 pengujian keamanan, kalkulasi ongkir, format, dan katalog PASS).
 
 ---
 
-## 🔑 Akun Demo Pengujian
+## 🔑 Autentikasi & Akses Pengujian
 
-Aplikasi telah dilengkapi dengan akun demo bawaan untuk mempermudah peninjauan:
-
-| Peran (Role) | Email | Password | Hak Akses |
-| :--- | :--- | :--- | :--- |
-| **Administrator** | `admin@techcare.id` | `admin123` | Akses penuh ke Dashboard Admin, verifikasi bayar, kelola produk, kategori, kupon, user, dan status order. |
-| **Buyer (Demo)** | `buyer@techcare.id` | `buyer123` | Menjelajah, checkout produk, unggah bukti bayar, dan melihat riwayat belanja. |
-| **Buyer Baru** | *Daftar mandiri* | *Password sendiri* | Siapapun dapat mendaftar langsung melalui tombol **"Masuk"**. |
-
-*(Tersedia tombol pintas **"Masuk Admin Demo"** dan **"Masuk Buyer Demo"** di dalam modal login untuk pengujian cepat 1-klik).*
+- **Live Website (`https://techcare.lippsrv.my.id`)**: Menggunakan autentikasi nyata berbasis **Google Sign-In**, **Email OTP (Brevo)**, serta **1-Tap Magic Link** dengan penyimpanan sesi aman dan database MySQL penuh.
+- **Mode Standalone / Lokal (`VITE_API_MODE=static`)**: Dilengkapi akun demo bawaan (`admin@techcare.id` / `admin123` dan `buyer@techcare.id` / `buyer123`) untuk pengujian cepat tanpa backend.
 
 ---
 
@@ -135,7 +128,7 @@ npm run dev      # Frontend aktif di http://localhost:5173
 
 **Langkah C: Menjalankan Pengujian Otomatis**
 ```bash
-npm test         # Menjalankan 8/8 pengujian otomatis
+npm test         # Menjalankan 61/61 pengujian otomatis
 ```
 
 Buka peramban Anda di **`http://localhost:5173`**.
