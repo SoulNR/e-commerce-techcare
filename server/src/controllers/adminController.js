@@ -91,8 +91,28 @@ exports.getOrders = async (req, res) => {
     query += ' GROUP BY o.id ORDER BY o.created_at DESC';
 
     const [orders] = await pool.query(query, params);
+    const itemsByOrderId = new Map();
+    if (orders.length > 0) {
+      const orderIds = orders.map((o) => o.id);
+      const [itemRows] = await pool.query(
+        'SELECT order_id, product_id, product_name, variant_name, quantity, unit_price, subtotal FROM order_items WHERE order_id IN (?)',
+        [orderIds]
+      );
+      for (const it of itemRows) {
+        if (!itemsByOrderId.has(it.order_id)) itemsByOrderId.set(it.order_id, []);
+        itemsByOrderId.get(it.order_id).push({
+          id: it.product_id,
+          nama: it.product_name,
+          varian: it.variant_name || '',
+          jumlah: Number(it.quantity || 1),
+          harga: Number(it.unit_price || 0),
+          subtotal: Number(it.subtotal || 0)
+        });
+      }
+    }
     const formattedOrders = orders.map((o) => ({
       ...o,
+      items: itemsByOrderId.get(o.id) || [],
       payment_proof_url: o.payment_proof_url
         ? `/api/orders/${encodeURIComponent(o.order_number)}/payment-proof`
         : null

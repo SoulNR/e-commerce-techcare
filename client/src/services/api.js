@@ -54,6 +54,56 @@ function getAuthHeaders() {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
+function getCurrentSessionRole() {
+  try {
+    const raw = localStorage.getItem('techcare_auth_user_v4');
+    return raw ? JSON.parse(raw)?.role || '' : '';
+  } catch {
+    return '';
+  }
+}
+
+function mapServerOrder(o) {
+  if (!o) return null;
+  const rawOrderStatus = o.order_status || 'pending';
+  const rawPaymentStatus = o.payment_status || 'unpaid';
+  const statusKey =
+    rawOrderStatus === 'pending' && rawPaymentStatus === 'awaiting_verification'
+      ? 'awaiting_verification'
+      : rawOrderStatus;
+  return {
+    id: o.id,
+    nomorPesanan: o.order_number,
+    tanggal: o.created_at,
+    customer: {
+      nama: o.customer_name || '',
+      email: o.customer_email || '',
+      whatsapp: o.customer_phone || '',
+      alamat: o.shipping_address || '',
+      kota: o.shipping_city || '',
+      kodePos: o.shipping_postal_code || '',
+      zonaPengiriman: o.shipping_zone || ''
+    },
+    items: Array.isArray(o.items) ? o.items : [],
+    subtotal: Number(o.subtotal || 0),
+    diskon: Number(o.discount_amount || 0),
+    ongkir: Number(o.shipping_cost || 0),
+    uniqueCode: Number(o.unique_code || 0),
+    total: Number(o.total_amount || 0),
+    totalBeratGram: Number(o.total_weight_gram || 0),
+    metodeBayar: o.payment_method || 'QRIS / Transfer Bank',
+    kurir: o.courier || 'JNE Reguler',
+    resi: o.tracking_number || '',
+    paymentStatus: rawPaymentStatus,
+    paymentProofUrl: o.payment_proof_url || '',
+    paymentNotes: o.payment_notes || '',
+    paymentDeadline: o.payment_deadline || getPaymentDeadline(o.created_at),
+    statusKey,
+    status: ORDER_STATUS_MAP[statusKey] || rawOrderStatus,
+    trackingHistory: Array.isArray(o.trackingHistory) ? o.trackingHistory : []
+  };
+}
+
 export const ORDER_STATUS_MAP = {
   pending: 'Menunggu Bayar',
   awaiting_verification: 'Menunggu Verifikasi',
@@ -548,12 +598,45 @@ export async function createOrder(payload) {
 }
 
 export async function getOrders() {
+  if (API_MODE === 'api') {
+    try {
+      const headers = getAuthHeaders();
+      if (!headers.Authorization) return { success: true, data: [] };
+      const role = getCurrentSessionRole();
+      const endpoint = role === 'admin' ? `${API_URL}/admin/orders` : `${API_URL}/orders/my/all`;
+      const res = await fetch(endpoint, { headers });
+      const json = await res.json();
+      if (res.ok && json.success && Array.isArray(json.orders)) {
+        return { success: true, data: json.orders.map(mapServerOrder) };
+      }
+      return { success: false, data: [], error: json.message || 'Gagal memuat daftar pesanan.' };
+    } catch {
+      return { success: false, data: [], error: 'Gagal menghubungi server pesanan.' };
+    }
+  }
   await delay(140, 260);
   const orders = getStored(STORAGE_KEYS.ORDERS, mockOrders);
   return { success: true, data: orders };
 }
 
 export async function getOrderByNumber(nomorPesanan) {
+  if (API_MODE === 'api') {
+    try {
+      const res = await fetch(`${API_URL}/orders/${encodeURIComponent(nomorPesanan)}`, {
+        headers: getAuthHeaders()
+      });
+      const json = await res.json();
+      if (res.ok && json.success && json.order) {
+        return { success: true, data: mapServerOrder(json.order) };
+      }
+      return {
+        success: false,
+        error: json.message || 'Pesanan tidak ditemukan. Periksa kembali nomor invoice Anda.'
+      };
+    } catch {
+      return { success: false, error: 'Gagal menghubungi server pesanan.' };
+    }
+  }
   await delay(120, 220);
   const orders = getStored(STORAGE_KEYS.ORDERS, mockOrders);
   const clean = sanitizeText(nomorPesanan, 60).toLowerCase();
@@ -571,7 +654,26 @@ export async function getOrderByNumber(nomorPesanan) {
   return { success: true, data: order };
 }
 
-export async function uploadOrderPaymentProof(nomorPesanan, { proofUrl, notes = '' }) {
+export async function uploadOrderPaymentProof(nomorPesanan, { file = null, proofUrl, notes = '' }) {
+  if (API_MODE === 'api' && file) {
+    try {
+      const formData = new FormData();
+      formData.append('payment_proof', file);
+      if (notes) formData.append('notes', sanitizeText(notes, 250));
+      const res = await fetch(`${API_URL}/orders/${encodeURIComponent(nomorPesanan)}/payment-proof`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: formData
+      });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        return await getOrderByNumber(nomorPesanan);
+      }
+      return { success: false, error: json.message || 'Gagal mengunggah bukti pembayaran.' };
+    } catch {
+      return { success: false, error: 'Gagal menghubungi server saat unggah bukti.' };
+    }
+  }
   await delay(220, 380);
   const orders = getStored(STORAGE_KEYS.ORDERS, mockOrders);
   const nowIso = new Date().toISOString();
@@ -634,6 +736,22 @@ function restoreStockForOrder(order) {
  * Admin: Verifikasi atau tolak pembayaran manual (QRIS / Transfer Bank)
  */
 export async function verifyOrderPayment(orderId, action, notes = '') {
+  if (API_MODE === 'api') {
+    try {
+      const res = await fetch(`${API_URL}/admin/orders/${encodeURIComponent(orderId)}/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify({ action, notes: sanitizeText(notes, 250) })
+      });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        return { success: true, data: json.order ? mapServerOrder(json.order) : { id: orderId } };
+      }
+      return { success: false, error: json.message || 'Gagal memverifikasi pembayaran.' };
+    } catch {
+      return { success: false, error: 'Gagal menghubungi server.' };
+    }
+  }
   await delay(200, 320);
   const orders = getStored(STORAGE_KEYS.ORDERS, mockOrders);
   const nowIso = new Date().toISOString();
@@ -720,6 +838,26 @@ export async function updateOrderStatus(
   trackingNote = null,
   trackingLocation = null
 ) {
+  if (API_MODE === 'api') {
+    try {
+      const res = await fetch(`${API_URL}/admin/orders/${encodeURIComponent(orderId)}/status`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify({
+          status: statusKey,
+          tracking_number: resi || null,
+          notes: trackingNote || null
+        })
+      });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        return { success: true, data: json.order ? mapServerOrder(json.order) : { id: orderId, statusKey } };
+      }
+      return { success: false, error: json.message || 'Gagal memperbarui status pesanan.' };
+    } catch {
+      return { success: false, error: 'Gagal menghubungi server.' };
+    }
+  }
   await delay(200, 340);
   const orders = getStored(STORAGE_KEYS.ORDERS, mockOrders);
   const existing = orders.find((o) => o.id === orderId || o.nomorPesanan === orderId);

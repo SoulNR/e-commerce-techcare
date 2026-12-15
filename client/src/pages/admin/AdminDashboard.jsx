@@ -112,6 +112,7 @@ export default function AdminDashboard({ onBackToShop, onViewOrder }) {
     notes: ''
   }));
   const [auditLogs, setAuditLogs] = useState(() => {
+    if ((import.meta.env.VITE_API_MODE || 'demo').toLowerCase() === 'api') return [];
     try {
       const saved = JSON.parse(localStorage.getItem('techcare_audit_logs_v1') || '[]');
       if (Array.isArray(saved) && saved.length > 0) return saved;
