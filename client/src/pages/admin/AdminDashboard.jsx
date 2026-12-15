@@ -397,42 +397,92 @@ export default function AdminDashboard({ onBackToShop, onViewOrder }) {
   };
 
   const handleDownloadDbBackup = () => {
-    const safeUsers = usersList.map(({ passwordHash: _passwordHash, ...rest }) => rest);
-    const snapshot = {
-      schemaVersion: 'techcare-forensic-v1',
-      exportedAt: new Date().toISOString(),
-      exportedBy: user?.email || 'admin@techcare.id',
-      counts: {
-        products: products.length,
-        collections: collections.length,
-        discounts: discounts.length,
-        orders: orders.length,
-        users: safeUsers.length,
-        serviceBookings: serviceBookings.length,
-        auditLogs: auditLogs.length
-      },
-      data: {
-        products,
-        collections,
-        discounts,
-        orders,
-        users: safeUsers,
-        serviceBookings,
-        auditLogs
-      }
+    const sqlVal = (v) => {
+      if (v === null || v === undefined || v === '') return 'NULL';
+      if (typeof v === 'number' && Number.isFinite(v)) return String(v);
+      if (typeof v === 'boolean') return v ? '1' : '0';
+      const escaped = String(v)
+        .replace(/\\/g, '\\\\')
+        .replace(/'/g, "\\'")
+        .replace(/\r/g, '\\r')
+        .replace(/\n/g, '\\n');
+      return `'${escaped}'`;
     };
-    const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json;charset=utf-8;' });
+
+    const lines = [
+      '-- =============================================',
+      '-- TECHCARE MySQL Database Backup (.sql)',
+      `-- Exported At: ${new Date().toISOString()}`,
+      `-- Exported By: ${user?.email || 'techcare.store.id@gmail.com'}`,
+      '-- Catatan: password_hash tidak disertakan demi keamanan.',
+      '-- =============================================',
+      '',
+      'USE `techcare`;',
+      ''
+    ];
+
+    collections.forEach((c) => {
+      lines.push(
+        `INSERT IGNORE INTO \`collections\` (\`id\`, \`name\`, \`slug\`) VALUES (${sqlVal(c.id)}, ${sqlVal(c.nama || c.name)}, ${sqlVal(c.slug)});`
+      );
+    });
+    if (collections.length) lines.push('');
+
+    products.forEach((p) => {
+      lines.push(
+        `INSERT IGNORE INTO \`products\` (\`id\`, \`name\`, \`slug\`, \`brand\`, \`price\`, \`stock\`, \`weight_gram\`, \`condition_grade\`) VALUES (${sqlVal(p.id)}, ${sqlVal(p.nama)}, ${sqlVal(p.slug)}, ${sqlVal(p.brand)}, ${sqlVal(Number(p.harga || 0))}, ${sqlVal(Number(p.stok || 0))}, ${sqlVal(Number(p.beratGram || 0))}, ${sqlVal(p.kondisi || '')});`
+      );
+    });
+    if (products.length) lines.push('');
+
+    usersList.forEach(({ passwordHash: _passwordHash, ...u }) => {
+      const dbRole = u.role === 'admin' ? 'admin' : 'customer';
+      lines.push(
+        `INSERT IGNORE INTO \`users\` (\`id\`, \`name\`, \`email\`, \`role\`, \`phone\`) VALUES (${sqlVal(u.id)}, ${sqlVal(u.name)}, ${sqlVal(u.email)}, ${sqlVal(dbRole)}, ${sqlVal(u.phone || null)});`
+      );
+    });
+    if (usersList.length) lines.push('');
+
+    discounts.forEach((d) => {
+      const dbType = d.tipe === 'persen' || d.tipe === 'percent' ? 'percent' : 'fixed';
+      lines.push(
+        `INSERT IGNORE INTO \`coupons\` (\`code\`, \`type\`, \`value\`, \`min_purchase\`, \`quota\`, \`used_count\`, \`is_active\`) VALUES (${sqlVal(d.kode)}, ${sqlVal(dbType)}, ${sqlVal(Number(d.nilai || 0))}, ${sqlVal(Number(d.minBelanja || 0))}, ${sqlVal(Number(d.kuota || 0))}, ${sqlVal(Number(d.terpakai || 0))}, ${sqlVal(d.aktif !== false)});`
+      );
+    });
+    if (discounts.length) lines.push('');
+
+    orders.forEach((o) => {
+      lines.push(
+        `INSERT IGNORE INTO \`orders\` (\`order_number\`, \`customer_name\`, \`customer_email\`, \`customer_phone\`, \`courier\`, \`tracking_number\`, \`subtotal\`, \`discount_amount\`, \`shipping_cost\`, \`unique_code\`, \`total_amount\`, \`payment_method\`, \`order_status\`) VALUES (${sqlVal(o.nomorPesanan)}, ${sqlVal(o.customer?.nama)}, ${sqlVal(o.customer?.email)}, ${sqlVal(o.customer?.whatsapp)}, ${sqlVal(o.kurir)}, ${sqlVal(o.resi || null)}, ${sqlVal(Number(o.subtotal || 0))}, ${sqlVal(Number(o.diskon || 0))}, ${sqlVal(Number(o.ongkir || 0))}, ${sqlVal(Number(o.uniqueCode || 0))}, ${sqlVal(Number(o.total || 0))}, ${sqlVal(o.metodeBayar)}, ${sqlVal(o.statusKey || 'pending')});`
+      );
+    });
+    if (orders.length) lines.push('');
+
+    serviceBookings.forEach((b) => {
+      lines.push(
+        `INSERT IGNORE INTO \`service_bookings\` (\`ticket\`, \`customer_name\`, \`phone\`, \`device_name\`, \`service_type\`, \`booking_date\`, \`time_slot\`, \`notes\`, \`status\`) VALUES (${sqlVal(b.ticket)}, ${sqlVal(b.name)}, ${sqlVal(b.phone)}, ${sqlVal(b.device)}, ${sqlVal(b.serviceType)}, ${sqlVal(b.date)}, ${sqlVal(b.slot)}, ${sqlVal(b.notes || null)}, ${sqlVal(b.status || 'Diterima')});`
+      );
+    });
+    if (serviceBookings.length) lines.push('');
+
+    auditLogs.forEach((l) => {
+      lines.push(
+        `INSERT IGNORE INTO \`audit_logs\` (\`actor_name\`, \`action\`, \`target\`) VALUES (${sqlVal(l.aktor)}, ${sqlVal(l.aksi)}, ${sqlVal(l.target)});`
+      );
+    });
+
+    const blob = new Blob([lines.join('\n')], { type: 'application/sql;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.style.display = 'none';
     a.href = url;
-    a.setAttribute('download', `techcare-db-backup-${new Date().toISOString().slice(0, 10)}.json`);
+    a.setAttribute('download', `techcare-db-backup-${new Date().toISOString().slice(0, 10)}.sql`);
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     setTimeout(() => URL.revokeObjectURL(url), 10000);
-    recordAudit('Unduh Backup DB (.json)', `${orders.length} pesanan, ${products.length} produk`);
-    showToast('Backup DB lengkap (.json) berhasil diunduh.');
+    recordAudit('Unduh Backup DB (.sql)', `${orders.length} pesanan, ${products.length} produk`);
+    showToast('Backup DB lengkap (.sql) berhasil diunduh.');
   };
   const [previewProofModal, setPreviewProofModal] = useState(null);
 
