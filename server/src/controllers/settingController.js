@@ -26,7 +26,7 @@ exports.getPaymentInfo = async (req, res) => {
       },
       contact: {
         whatsapp: settings.contact_whatsapp || '081234567890',
-        email: settings.contact_email || 'care@techcare.id'
+        email: settings.contact_email || 'techcare.store.id@gmail.com'
       }
     });
   } catch (error) {

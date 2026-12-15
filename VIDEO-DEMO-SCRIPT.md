@@ -37,7 +37,7 @@ Panduan lengkap untuk merekam dan mengunggah video presentasi/demo tugas kuliah 
   2. Di **Langkah 1 (Alamat & Kurir)**: isi alamat singkat, ganti **Wilayah Tujuan** (misal dari *Jabodetabek* ke *Jawa Timur*) untuk menunjukkan tarif **JNE Reguler, JNE YES, J&T Express, SiCepat BEST** berubah otomatis sesuai wilayah dan total berat (kg). Pilih salah satu kurir, klik **Lanjut Pembayaran**.
   3. Di **Langkah 2 (Pembayaran & Promo)**: klik chip kupon `TECHCARE10` → harga langsung terpotong. Pilih metode **QRIS Instan** (perlihatkan banner Simulasi Pembayaran + preview QRIS) atau **Transfer BCA**. Tunjukkan **Kode Unik 3 Digit** dan **Batas Waktu 24 Jam**. Klik **Buat Pesanan Sekarang**.
   4. Di **Langkah 3 (Invoice)**: klik **Lihat Instruksi Bayar & Lacak**.
-  5. Di halaman Detail Pesanan: tunjukkan **Countdown Timer**, tombol **Salin Nominal**, gambar **QRIS Simulasi**, lalu unggah 1 gambar bukti pembayaran dummy dan klik **Kirim Bukti Pembayaran**. Status berubah menjadi **Menunggu Verifikasi**.
+  5. Di halaman Detail Pesanan: tunjukkan **Countdown Timer**, tombol **Salin Nominal**, **QRIS Mode Demo**, lalu unggah 1 gambar bukti pembayaran dan klik **Kirim Bukti Pembayaran**. Status berubah menjadi **Menunggu verifikasi** lengkap dengan kartu status dan tombol **Ganti bukti**.
 - **Narasi:**
   > "Untuk menyelesaikan transaksi, tamu diarahkan masuk atau mendaftar akun buyer terlebih dahulu. Pada langkah pertama checkout, sistem otomatis menghitung berat total paket dan estimasi ongkos kirim dari tabel tarif lokal untuk kurir JNE, J&T, dan SiCepat berdasarkan wilayah tujuan tanpa API berbayar.
   >
@@ -69,7 +69,7 @@ Panduan lengkap untuk merekam dan mengunggah video presentasi/demo tugas kuliah 
 
 1. **Aplikasi Rekam Gratis:** Gunakan **OBS Studio** (paling bersih, tanpa watermark) atau **Loom** / **Clipchamp**.
 2. **Bersihkan Browser:** Buka tab **Incognito / Private Window** agar `localStorage` bersih (data demo fresh), sembunyikan *Bookmarks Bar* (`Ctrl+Shift+B`), dan tutup notifikasi Windows (*Do Not Disturb*).
-3. **Siapkan File Bukti Dummy:** Siapkan 1 file gambar kecil (misal screenshot struk dummy atau PNG apa saja) di folder `Downloads` sebelum mulai merekam agar proses upload bukti cepat dan tidak perlu mencari-cari file.
+3. **Siapkan File Bukti Contoh:** Siapkan 1 file gambar kecil (misal screenshot struk contoh atau PNG apa saja) di folder `Downloads` sebelum mulai merekam agar proses upload bukti cepat dan tidak perlu mencari-cari file.
 4. **Audio Jernih:** Rekam di ruangan tenang, dekatkan mikrofon (±15 cm), bicara dengan tempo santai dan intonasi jelas.
 5. **Zoom Browser 100%:** Pastikan zoom Chrome/Edge di `100%` agar font terbaca jelas di YouTube.
 

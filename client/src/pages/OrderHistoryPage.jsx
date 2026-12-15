@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Package, Search, ChevronRight, AlertCircle, Lock, X, LogOut } from 'lucide-react';
+import { Package, Search, ChevronRight, AlertCircle, Lock, X } from 'lucide-react';
 import { getOrders } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { formatIDR, formatDate } from '../utils/format';
+import AppleSelect from '../components/AppleSelect';
 
 function getOrderMeta(statusKey) {
   switch (statusKey) {
@@ -24,7 +25,7 @@ function getOrderMeta(statusKey) {
 }
 
 export default function OrderHistoryPage({ onSelectOrder, onBackToShop }) {
-  const { user, isAdmin, isBuyer, isGuest, openAuthModal, logout } = useAuth();
+  const { user, isAdmin, isBuyer, isGuest, openAuthModal } = useAuth();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -32,6 +33,8 @@ export default function OrderHistoryPage({ onSelectOrder, onBackToShop }) {
   const searchInputRef = useRef(null);
   const [trackError, setTrackError] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [selectedCustomerEmail, setSelectedCustomerEmail] = useState('');
+  const [visibleLimit, setVisibleLimit] = useState(15);
 
   useEffect(() => {
     let isMounted = true;
@@ -58,12 +61,34 @@ export default function OrderHistoryPage({ onSelectOrder, onBackToShop }) {
 
   // Privacy guard: Guest CANNOT browse other people's orders; must type exact invoice/resi or sign in.
   const visibleBaseOrders = orders.filter((o) => {
-    if (isAdmin) return true;
+    if (isAdmin) {
+      if (!selectedCustomerEmail) return true;
+      const email = (o.userEmail || o.customer?.email || '').toLowerCase();
+      return email === selectedCustomerEmail;
+    }
     if (isBuyer && user?.email) {
       return (o.userEmail || o.customer?.email || '').toLowerCase() === user.email.toLowerCase();
     }
     return false;
   });
+
+  const customerAccounts = isAdmin
+    ? Object.values(
+        orders.reduce((acc, o) => {
+          const email = (o.userEmail || o.customer?.email || '').toLowerCase();
+          if (!email) return acc;
+          if (!acc[email]) {
+            acc[email] = {
+              email,
+              name: o.customer?.nama || email.split('@')[0],
+              count: 0
+            };
+          }
+          acc[email].count += 1;
+          return acc;
+        }, {})
+      )
+    : [];
 
   const filteredOrders = visibleBaseOrders.filter((o) => {
     const matchesStatus =
@@ -82,7 +107,9 @@ export default function OrderHistoryPage({ onSelectOrder, onBackToShop }) {
     return (
       o.nomorPesanan.toLowerCase().includes(q) ||
       (o.resi && o.resi.toLowerCase().includes(q)) ||
-      (o.customer?.nama || '').toLowerCase().includes(q)
+      (o.customer?.nama || '').toLowerCase().includes(q) ||
+      (o.userEmail || o.customer?.email || '').toLowerCase().includes(q) ||
+      (o.customer?.telepon || '').toLowerCase().includes(q)
     );
   });
 
@@ -115,26 +142,16 @@ export default function OrderHistoryPage({ onSelectOrder, onBackToShop }) {
               </h1>
               <p className="text-[14px] text-[#6E6E73] mt-1">
                 {isBuyer
-                  ? `Riwayat pesanan untuk ${user?.email}`
+                  ? 'Riwayat pesanan akun Anda'
                   : isAdmin
-                  ? 'Seluruh pesanan aktif & riwayat toko'
+                  ? 'Cari akun pelanggan atau nomor invoice untuk meninjau transaksi'
                   : 'Lacak pengiriman dengan nomor invoice atau resi ekspedisi.'}
               </p>
             </div>
             {!isGuest && (
-              <div className="flex items-center gap-3">
-                <span className="text-[13px] text-[#6E6E73] tabular-nums">
-                  {filteredOrders.length} pesanan
-                </span>
-                <button
-                  type="button"
-                  onClick={logout}
-                  className="inline-flex items-center gap-1.5 h-[32px] px-3 rounded-[980px] bg-white text-[12px] font-medium text-[#1D1D1F] hover:text-[#D70015] ring-1 ring-black/[0.06] transition-colors cursor-pointer"
-                >
-                  <LogOut size={13} strokeWidth={1.8} />
-                  <span>Keluar</span>
-                </button>
-              </div>
+              <span className="text-[13px] text-[#6E6E73] tabular-nums">
+                {filteredOrders.length} pesanan
+              </span>
             )}
           </div>
 
@@ -149,7 +166,11 @@ export default function OrderHistoryPage({ onSelectOrder, onBackToShop }) {
               <input
                 ref={searchInputRef}
                 type="text"
-                placeholder="Cari nomor invoice (TC-...) atau resi"
+                placeholder={
+                  isAdmin
+                    ? 'Cari nama, email, no. HP pelanggan, atau invoice'
+                    : 'Cari nomor invoice (TC-...) atau resi'
+                }
                 value={searchQuery}
                 onFocus={() => setSearchFocused(true)}
                 onBlur={() => setSearchFocused(false)}
@@ -239,6 +260,25 @@ export default function OrderHistoryPage({ onSelectOrder, onBackToShop }) {
           </section>
         ) : (
           <div className="space-y-4">
+            {isAdmin && customerAccounts.length > 0 && (
+              <div className="w-full sm:w-72">
+                <AppleSelect
+                  value={selectedCustomerEmail}
+                  onChange={(val) => {
+                    setSelectedCustomerEmail(val);
+                    setVisibleLimit(15);
+                  }}
+                  options={[
+                    { value: '', label: `Semua Akun Pelanggan (${orders.length})` },
+                    ...customerAccounts.map((acc) => ({
+                      value: acc.email,
+                      label: `${acc.name} (${acc.count})`
+                    }))
+                  ]}
+                />
+              </div>
+            )}
+
             {/* Native iOS UISegmentedControl Status Strip (4 concise segments — fits 100% on mobile, zero clipping) */}
             <div
               role="tablist"
@@ -302,7 +342,7 @@ export default function OrderHistoryPage({ onSelectOrder, onBackToShop }) {
               </div>
             ) : (
               <div className="space-y-3.5">
-                {filteredOrders.map((ord) => {
+                {filteredOrders.slice(0, visibleLimit).map((ord) => {
                   const latestTrack = ord.trackingHistory?.[0];
                   const firstItem = ord.items?.[0];
                   const meta = getOrderMeta(ord.statusKey || ord.paymentStatus);
@@ -345,14 +385,6 @@ export default function OrderHistoryPage({ onSelectOrder, onBackToShop }) {
                               {ord.resi ? ` · Resi ${ord.resi}` : ''}
                             </p>
                           </div>
-
-                          {/* Thin Apple progress bar directly on card */}
-                          <div className="h-[3px] w-full max-w-[260px] bg-[#E5E5EA] rounded-full overflow-hidden">
-                            <div
-                              className={`h-full rounded-full transition-all duration-500 ${meta.bar}`}
-                              style={{ width: `${meta.pct}%` }}
-                            />
-                          </div>
                         </div>
                       </div>
 
@@ -372,6 +404,17 @@ export default function OrderHistoryPage({ onSelectOrder, onBackToShop }) {
                     </article>
                   );
                 })}
+                {filteredOrders.length > visibleLimit && (
+                  <div className="pt-2 text-center">
+                    <button
+                      type="button"
+                      onClick={() => setVisibleLimit((n) => n + 15)}
+                      className="h-[40px] px-6 rounded-[980px] bg-white hover:bg-[#E8E8ED] text-[#1D1D1F] text-[13px] font-medium ring-1 ring-black/[0.06] transition-colors cursor-pointer"
+                    >
+                      Tampilkan {Math.min(15, filteredOrders.length - visibleLimit)} pesanan lainnya ({filteredOrders.length - visibleLimit} tersisa)
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>

@@ -54,7 +54,7 @@ export default function WishlistDrawer({ onSelectProduct, onExploreShop }) {
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
             onClick={() => setIsWishlistOpen(false)}
-            className="absolute inset-0 bg-[#1D2129]/55 backdrop-blur-xs"
+            className="absolute inset-0 bg-black/35 backdrop-blur-md"
           />
 
           <div className="fixed inset-0 pointer-events-none flex sm:justify-end justify-center sm:items-stretch items-end">

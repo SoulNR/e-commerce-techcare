@@ -13,6 +13,7 @@ const productRoutes = require('./routes/products');
 const orderRoutes = require('./routes/orders');
 const settingRoutes = require('./routes/settings');
 const adminRoutes = require('./routes/admin');
+const saasRoutes = require('./routes/saas');
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -29,7 +30,7 @@ const configuredOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
 const devOrigins =
   process.env.NODE_ENV === 'production'
     ? []
-    : ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:4173', 'http://127.0.0.1:4173'];
+    : ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:4173', 'http://127.0.0.1:4173', 'http://localhost:4174', 'http://127.0.0.1:4174'];
 
 const allowedOrigins = new Set([...configuredOrigins, ...devOrigins]);
 
@@ -38,6 +39,12 @@ app.use(
     origin(origin, callback) {
       if (!origin) return callback(null, true);
       if (allowedOrigins.has(origin)) {
+        return callback(null, true);
+      }
+      if (
+        process.env.NODE_ENV !== 'production' &&
+        /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/i.test(origin)
+      ) {
         return callback(null, true);
       }
       const corsErr = new Error('Origin tidak diizinkan oleh kebijakan CORS.');
@@ -65,6 +72,7 @@ app.use('/api/products', productRoutes);
 app.use('/api/orders', orderRoutes);
 app.use('/api/settings', settingRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api', saasRoutes);
 
 // Health check
 app.get('/api/health', (req, res) => {
@@ -103,7 +111,7 @@ app.use((err, req, res, next) => {
 });
 
 if (require.main === module) {
-  app.listen(PORT, async () => {
+  const server = app.listen(PORT, async () => {
     console.log('===============================================');
     console.log(` TECHCARE Server running on http://localhost:${PORT}`);
     console.log(` Environment: ${process.env.NODE_ENV || 'development'}`);
@@ -118,6 +126,16 @@ if (require.main === module) {
       );
     }
   });
+
+  process.on('unhandledRejection', (reason) => {
+    console.error('[Unhandled Rejection]', reason);
+  });
+
+  const shutdown = () => {
+    server.close(() => process.exit(0));
+  };
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
 }
 
 module.exports = app;

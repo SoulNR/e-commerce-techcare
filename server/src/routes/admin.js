@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const adminController = require('../controllers/adminController');
+const saasController = require('../controllers/saasController');
 const { requireAdmin } = require('../middleware/auth');
 const { upload } = require('../middleware/upload');
 
@@ -28,5 +29,20 @@ router.delete('/collections/:id', adminController.deleteCollection);
 // Users & Roles management
 router.get('/users', adminController.getUsers);
 router.put('/users/:id/role', adminController.updateUserRole);
+router.delete('/users/:id', adminController.deleteUser);
+
+// Coupons management
+router.get('/coupons', saasController.getAdminCoupons);
+router.post('/coupons', saasController.createAdminCoupon);
+router.put('/coupons/:id', saasController.updateAdminCoupon);
+router.delete('/coupons/:id', saasController.deleteAdminCoupon);
+
+// IT Service Bookings management
+router.get('/services', saasController.getAdminServiceBookings);
+router.put('/services/:ticket/status', saasController.updateAdminServiceStatus);
+
+// Security Audit Logs
+router.get('/audit-logs', saasController.getAdminAuditLogs);
+router.post('/audit-logs', saasController.createAdminAuditLog);
 
 module.exports = router;

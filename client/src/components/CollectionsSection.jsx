@@ -14,7 +14,7 @@ export default function CollectionsSection({ collections, onSelectCollection }) 
           </h2>
         </Reveal>
 
-        <div className="mt-8 sm:mt-12 flex gap-4 sm:gap-5 overflow-x-auto snap-x snap-mandatory pb-3 -mx-4 px-4 sm:mx-0 sm:px-0 no-scrollbar">
+        <div className="mt-8 sm:mt-12 flex gap-4 sm:gap-5 overflow-x-auto overflow-y-hidden snap-x snap-mandatory pb-3 -mx-4 px-4 sm:mx-0 sm:px-0 no-scrollbar">
           {collections.map((col, idx) => (
             <Reveal
               key={col.id}

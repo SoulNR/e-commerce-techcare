@@ -21,7 +21,7 @@ import {
  * - Hairline-divided Apple FAQ accordion on pure white.
  * - Clean #F5F5F7 Depok Workshop & WhatsApp band + full-width dark #000000 CTA.
  */
-export default function AboutPage({ onExploreShop }) {
+export default function AboutPage({ onExploreShop, onBookService }) {
   const [openFaq, setOpenFaq] = useState(null);
 
   const stats = [
@@ -86,10 +86,19 @@ export default function AboutPage({ onExploreShop }) {
               TechCare melayani perbaikan, pembersihan thermal, dan upgrade RAM/SSD, sekaligus menghadirkan perangkat IT bisnis pilihan yang lulus 32 titik pengecekan.
             </p>
             <div className="mt-7 flex items-center justify-center gap-3.5 flex-wrap">
+              {onBookService && (
+                <button
+                  type="button"
+                  onClick={onBookService}
+                  className="h-[40px] sm:h-[44px] px-5 sm:px-6 rounded-[980px] bg-[#0071E3] hover:bg-[#0077ED] text-white text-[14px] sm:text-[17px] font-normal transition-colors cursor-pointer"
+                >
+                  Booking Servis IT
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onExploreShop}
-                className="h-[40px] sm:h-[44px] px-5 sm:px-6 rounded-[980px] bg-[#0071E3] hover:bg-[#0077ED] text-white text-[14px] sm:text-[17px] font-normal transition-colors cursor-pointer"
+                className="h-[40px] sm:h-[44px] px-5 sm:px-6 rounded-[980px] bg-white hover:bg-[#E8E8ED] text-[#1D1D1F] text-[14px] sm:text-[17px] font-normal ring-1 ring-black/[0.08] transition-colors cursor-pointer"
               >
                 Lihat Katalog
               </button>
@@ -263,7 +272,7 @@ export default function AboutPage({ onExploreShop }) {
                     +62 858-9067-3568
                   </a>
                   <br />
-                  Email: care@techcare.id
+                  Email: techcare.store.id@gmail.com
                 </p>
               </div>
             </div>

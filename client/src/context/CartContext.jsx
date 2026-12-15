@@ -1,31 +1,118 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
+import { useAuth } from './AuthContext';
+import { triggerHaptic } from '../utils/haptics';
 
 const CartContext = createContext();
 
-const STORAGE_KEY_CART = 'techcare_cart_state_v2';
+const API_MODE = (import.meta.env.VITE_API_MODE || 'demo').toLowerCase();
+const API_URL = import.meta.env.VITE_API_URL || '/api';
+const STORAGE_PREFIX = 'techcare_cart_v3_';
+
+function getCartKey(userId) {
+  return `${STORAGE_PREFIX}${userId ? `user_${userId}` : 'guest'}`;
+}
+
+function readLocalCart(userId) {
+  try {
+    const saved = localStorage.getItem(getCartKey(userId));
+    const parsed = saved ? JSON.parse(saved) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function mergeCartLists(baseList, extraList) {
+  const map = new Map();
+  for (const item of baseList || []) {
+    if (item?.variantKey) map.set(item.variantKey, { ...item });
+  }
+  for (const item of extraList || []) {
+    if (!item?.variantKey) continue;
+    const existing = map.get(item.variantKey);
+    if (existing) {
+      const maxStock = Number.isFinite(Number(existing.stok)) ? Math.max(1, Number(existing.stok)) : 99;
+      existing.jumlah = Math.min(maxStock, Number(existing.jumlah || 1) + Number(item.jumlah || 1));
+    } else {
+      map.set(item.variantKey, { ...item });
+    }
+  }
+  return Array.from(map.values());
+}
 
 function buildVariantKey(itemId, warna, specLabel = '') {
   return `${itemId}__${warna || 'Standard'}__${specLabel || 'Default'}`;
 }
 
 export function CartProvider({ children }) {
-  const [items, setItems] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY_CART);
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  const { user } = useAuth();
+  const userId = user?.id || null;
+
+  const [items, setItems] = useState(() => readLocalCart(userId));
 
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [toast, setToast] = useState(null);
   const [cartBadgeBounce, setCartBadgeBounce] = useState(false);
   const prevCount = useRef(items.reduce((acc, i) => acc + i.jumlah, 0));
+  const skipNextSyncRef = useRef(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    skipNextSyncRef.current = true;
+
+    const guestItems = userId ? readLocalCart(null) : [];
+    const localAccountItems = readLocalCart(userId);
+    const mergedLocal = userId ? mergeCartLists(localAccountItems, guestItems) : localAccountItems;
+
+    if (userId && guestItems.length > 0) {
+      try {
+        localStorage.removeItem(getCartKey(null));
+      } catch {
+        // ignore
+      }
+    }
+    setItems(mergedLocal);
+
+    if (userId && API_MODE === 'api') {
+      const token = localStorage.getItem('techcare_auth_token_v4');
+      if (token) {
+        fetch(`${API_URL}/auth/sync`, {
+          headers: { Authorization: `Bearer ${token}` }
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (cancelled || !data?.success || !Array.isArray(data.cart)) return;
+            const combined = mergeCartLists(data.cart, guestItems);
+            skipNextSyncRef.current = true;
+            setItems(combined);
+            try {
+              localStorage.setItem(getCartKey(userId), JSON.stringify(combined));
+            } catch {
+              // ignore
+            }
+            if (guestItems.length > 0) {
+              fetch(`${API_URL}/auth/sync`, {
+                method: 'PUT',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${token}`
+                },
+                body: JSON.stringify({ cart: combined })
+              }).catch(() => {});
+            }
+          })
+          .catch(() => {});
+      }
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY_CART, JSON.stringify(items));
+      localStorage.setItem(getCartKey(userId), JSON.stringify(items));
     } catch (e) {
       console.error(e);
     }
@@ -33,12 +120,37 @@ export function CartProvider({ children }) {
     const currentCount = items.reduce((acc, i) => acc + i.jumlah, 0);
     const shouldBounce = currentCount > prevCount.current;
     prevCount.current = currentCount;
+
+    let bounceTimer;
     if (shouldBounce) {
       setCartBadgeBounce(true);
-      const timer = setTimeout(() => setCartBadgeBounce(false), 600);
-      return () => clearTimeout(timer);
+      bounceTimer = setTimeout(() => setCartBadgeBounce(false), 600);
     }
-  }, [items]);
+
+    let syncTimer;
+    if (skipNextSyncRef.current) {
+      skipNextSyncRef.current = false;
+    } else if (userId && API_MODE === 'api') {
+      const token = localStorage.getItem('techcare_auth_token_v4');
+      if (token) {
+        syncTimer = setTimeout(() => {
+          fetch(`${API_URL}/auth/sync`, {
+            method: 'PUT',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`
+            },
+            body: JSON.stringify({ cart: items })
+          }).catch(() => {});
+        }, 300);
+      }
+    }
+
+    return () => {
+      if (bounceTimer) clearTimeout(bounceTimer);
+      if (syncTimer) clearTimeout(syncTimer);
+    };
+  }, [items, userId]);
 
   // Tambah item ke keranjang dengan dukungan warna, konfigurasi spec (RAM/SSD), dan pembatasan stok agregat per produk
   const addToCart = (product, jumlah = 1, warna = null, options = {}) => {
@@ -46,12 +158,14 @@ export function CartProvider({ children }) {
     const requestedQty = Math.max(1, parseInt(jumlah, 10) || 1);
 
     if (availableStock <= 0) {
+      triggerHaptic('error');
       setToast({
         id: Date.now(),
         message: `Stok "${product.nama}" sedang habis`
       });
       return;
     }
+    triggerHaptic('tap');
 
     const selectedColor = warna || (product.varianWarna && product.varianWarna[0]?.nama) || 'Standard';
 

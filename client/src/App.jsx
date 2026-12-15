@@ -23,6 +23,9 @@ import CheckoutPage from './pages/CheckoutPage';
 import OrderHistoryPage from './pages/OrderHistoryPage';
 import OrderDetailPage from './pages/OrderDetailPage';
 import AdminDashboard from './pages/admin/AdminDashboard';
+import AccountModal from './components/AccountModal';
+import QcCertificatePage from './pages/QcCertificatePage';
+import ServiceBookingPage from './pages/ServiceBookingPage';
 import AboutPage from './pages/AboutPage';
 import LearnPage from './pages/LearnPage';
 
@@ -41,6 +44,7 @@ function parseRouteFromPath(pathname) {
   if (clean === '/checkout') return { page: 'checkout' };
   if (clean === '/orders' || clean === '/lacak') return { page: 'orders' };
   if (clean === '/admin') return { page: 'admin' };
+  if (clean === '/akun' || clean === '/account') return { page: 'account' };
   if (clean === '/about' || clean === '/jasa-it') return { page: 'about' };
   if (clean === '/learn' || clean === '/edukasi') return { page: 'learn' };
   if (clean.startsWith('/product/')) {
@@ -49,6 +53,10 @@ function parseRouteFromPath(pathname) {
   if (clean.startsWith('/order/')) {
     return { page: 'order-detail', orderNumber: safeDecode(clean.replace('/order/', '')) };
   }
+  if (clean.startsWith('/qc/')) {
+    return { page: 'qc', orderNumber: safeDecode(clean.replace('/qc/', '')) };
+  }
+  if (clean === '/servis' || clean === '/service' || clean === '/service-booking') return { page: 'service' };
   return { page: 'home' };
 }
 
@@ -67,8 +75,15 @@ function buildPathForRoute(page, param = '') {
       return '/orders';
     case 'order-detail':
       return param ? `/order/${encodeURIComponent(param)}` : '/orders';
+    case 'qc':
+      return param ? `/qc/${encodeURIComponent(param)}` : '/qc/TC-QC-X1C9-001';
+    case 'service':
+    case 'service-booking':
+      return '/servis';
     case 'admin':
       return '/admin';
+    case 'account':
+      return '/akun';
     case 'about':
       return '/about';
     case 'learn':
@@ -86,10 +101,39 @@ function MainApp() {
   const [selectedCategory, setSelectedCategory] = useState('');
   const [shopSearchQuery, setShopSearchQuery] = useState('');
   const [activeOrderNumber, setActiveOrderNumber] = useState(initialRoute.orderNumber || null);
+  const [orderDetailReturnPage, setOrderDetailReturnPage] = useState('orders');
 
   const { setIsCartOpen } = useCart();
-  const { isAdmin, openAuthModal } = useAuth();
+  const { user, isAdmin, openAuthModal } = useAuth();
   const lenisRef = useRef(null);
+
+  useEffect(() => {
+    if (currentPage === 'admin' && !isAdmin) {
+      setCurrentPage('home');
+      window.history.replaceState({}, '', '/');
+    }
+    if (currentPage === 'account' && !user) {
+      setCurrentPage('home');
+      window.history.replaceState({}, '', '/');
+    }
+  }, [currentPage, isAdmin, user]);
+
+  // Global background scroll lock whenever any modal/sheet/drawer overlay is open
+  useEffect(() => {
+    const syncScrollLock = () => {
+      const hasOverlay = Boolean(document.querySelector('.fixed.inset-0.z-50'));
+      document.documentElement.style.overflow = hasOverlay ? 'hidden' : '';
+      document.body.style.overflow = hasOverlay ? 'hidden' : '';
+    };
+    syncScrollLock();
+    const observer = new MutationObserver(syncScrollLock);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+      document.documentElement.style.overflow = '';
+      document.body.style.overflow = '';
+    };
+  }, []);
 
   // Lenis smooth inertial scrolling (Shopify Editions / Airform One motion feel)
   useEffect(() => {
@@ -123,10 +167,13 @@ function MainApp() {
   const scrollToTop = useCallback(() => {
     if (lenisRef.current) {
       lenisRef.current.scrollTo(0, { immediate: true });
-    } else {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
   }, []);
+
+  useEffect(() => {
+    scrollToTop();
+  }, [currentPage, scrollToTop]);
 
   const pushPath = useCallback((page, param = '') => {
     const nextPath = buildPathForRoute(page, param);
@@ -143,6 +190,7 @@ function MainApp() {
           setSelectedProduct(res.data);
         } else {
           setCurrentPage('shop');
+          window.history.replaceState({}, '', '/shop');
         }
       });
     }
@@ -211,6 +259,7 @@ function MainApp() {
   };
 
   const handleOpenOrderDetail = (orderNumber) => {
+    setOrderDetailReturnPage('orders');
     setActiveOrderNumber(orderNumber);
     setCurrentPage('order-detail');
     pushPath('order-detail', orderNumber);
@@ -318,13 +367,42 @@ function MainApp() {
             >
               <OrderDetailPage
                 orderNumber={activeOrderNumber}
-                onBackToOrders={() => handleNavigate('orders')}
+                onBackToOrders={() => handleNavigate(orderDetailReturnPage)}
+                backLabel={orderDetailReturnPage === 'admin' ? 'Kembali ke Admin' : 'Pesanan'}
                 onBackToShop={() => handleNavigate('shop')}
               />
             </motion.div>
           )}
 
-          {currentPage === 'admin' && (
+          {(currentPage === 'service' || currentPage === 'service-booking') && (
+            <ServiceBookingPage onBack={() => handleNavigate('home')} />
+          )}
+
+          {currentPage === 'qc' && (
+            <QcCertificatePage
+              serial={activeOrderNumber || initialRoute.orderNumber || 'TC-QC-X1C9-001'}
+              onBack={() => handleNavigate('shop')}
+            />
+          )}
+
+          {currentPage === 'account' && user && (
+            <motion.div
+              key="account"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+            >
+              <AccountModal
+                isOpen={true}
+                asPage={true}
+                onClose={() => handleNavigate('home')}
+                onGoAdmin={() => handleNavigate('admin')}
+              />
+            </motion.div>
+          )}
+
+          {currentPage === 'admin' && isAdmin && (
             <motion.div
               key="admin"
               initial={{ opacity: 0 }}
@@ -332,27 +410,16 @@ function MainApp() {
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
             >
-              {isAdmin ? (
-                <AdminDashboard onBackToShop={() => handleNavigate('home')} />
-              ) : (
-                <div className="py-20 px-4 text-center">
-                  <div className="max-w-md mx-auto bg-[#F5F5F7] rounded-[28px] p-10 space-y-4">
-                    <h2 className="text-[24px] font-semibold tracking-[-0.025em] text-[#1D1D1F]">
-                      Akses khusus Admin
-                    </h2>
-                    <p className="text-[14px] text-[#6E6E73] leading-relaxed">
-                      Dashboard Admin dilindungi hak akses peran. Silakan masuk dengan akun Administrator TechCare.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => openAuthModal('login', 'Silakan masuk menggunakan akun admin.')}
-                      className="h-[44px] px-6 rounded-[980px] bg-[#0071E3] hover:bg-[#0077ED] text-white text-[14px] font-normal transition-colors cursor-pointer"
-                    >
-                      Masuk sebagai Admin
-                    </button>
-                  </div>
-                </div>
-              )}
+              <AdminDashboard
+                onBackToShop={() => handleNavigate('home')}
+                onViewOrder={(orderNumber) => {
+                  setOrderDetailReturnPage('admin');
+                  setActiveOrderNumber(orderNumber);
+                  setCurrentPage('order-detail');
+                  pushPath('order-detail', orderNumber);
+                  scrollToTop();
+                }}
+              />
             </motion.div>
           )}
 
@@ -364,7 +431,10 @@ function MainApp() {
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
             >
-              <AboutPage onExploreShop={() => handleNavigate('shop')} />
+              <AboutPage
+                onExploreShop={() => handleNavigate('shop')}
+                onBookService={() => handleNavigate('service')}
+              />
             </motion.div>
           )}
 

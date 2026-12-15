@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import writeXlsxFile from 'write-excel-file/browser';
 import {
   Plus,
   Tag,
@@ -26,8 +27,20 @@ import {
   BarChart3,
   TrendingUp,
   Clock,
-  Download
+  Download,
+  Upload
 } from 'lucide-react';
+import AppleSelect from '../../components/AppleSelect';
+import { appendAuditLog, detectDeviceSummary, getLocationHost } from '../../utils/audit';
+import {
+  getBookings,
+  fetchAdminBookingsApi,
+  createServiceBookingApi,
+  updateBookingStatusApi,
+  SERVICE_TYPES,
+  WORKSHOP_SLOTS,
+  SERVICE_STATUSES
+} from '../../utils/serviceBooking';
 import {
   getProducts,
   getCollections,
@@ -63,8 +76,8 @@ const IMAGE_PRESETS = [
   { label: 'Keyboard ASUS ROG Azoth', value: '/images/products/asus-rog-azoth-2.png' }
 ];
 
-export default function AdminDashboard({ onBackToShop }) {
-  const { user, logout, getUsers, updateUserRole, toggleUserActive, createUserByAdmin } = useAuth();
+export default function AdminDashboard({ onBackToShop, onViewOrder }) {
+  const { user, logout, getUsers, updateUserRole, toggleUserActive, deleteUserByAdmin, createUserByAdmin } = useAuth();
   const [activeTab, setActiveTab] = useState('orders');
 
   const [orders, setOrders] = useState([]);
@@ -74,59 +87,351 @@ export default function AdminDashboard({ onBackToShop }) {
   const [usersList, setUsersList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState('');
+  const [detailOrderModal, setDetailOrderModal] = useState(null);
+  const [detailAuditModal, setDetailAuditModal] = useState(null);
+  const [editingDiscountId, setEditingDiscountId] = useState(null);
 
   const [orderSearch, setOrderSearch] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState('all');
+  const [ordersPage, setOrdersPage] = useState(1);
+  const ORDERS_PER_PAGE = 15;
+  const [userSearch, setUserSearch] = useState('');
+  const [userRoleFilter, setUserRoleFilter] = useState('all');
+  const [userPage, setUserPage] = useState(1);
+  const [serviceBookings, setServiceBookings] = useState(() => getBookings());
+  const [serviceSearch, setServiceSearch] = useState('');
+  const [serviceStatusFilter, setServiceStatusFilter] = useState('all');
+  const [showAddServiceForm, setShowAddServiceForm] = useState(false);
+  const [newServiceForm, setNewServiceForm] = useState(() => ({
+    name: '',
+    phone: '',
+    device: '',
+    serviceType: SERVICE_TYPES[0],
+    date: new Date().toISOString().slice(0, 10),
+    slot: WORKSHOP_SLOTS[0],
+    notes: ''
+  }));
   const [auditLogs, setAuditLogs] = useState(() => {
     try {
-      return JSON.parse(localStorage.getItem('techcare_audit_logs_v1') || '[]');
+      const saved = JSON.parse(localStorage.getItem('techcare_audit_logs_v1') || '[]');
+      if (Array.isArray(saved) && saved.length > 0) return saved;
+      const seed = [
+        { id: 1731840001, waktu: '2026-11-18T08:12:00.000Z', aktor: 'Admin TechCare', aksi: 'Verifikasi Pembayaran', target: '#TC-261115-4310 (Rp 997.319)' },
+        { id: 1731840002, waktu: '2026-11-17T14:15:00.000Z', aktor: 'Admin TechCare', aksi: 'Update Resi Kurir', target: '#TC-261117-9102 · JNE9812739182ID' },
+        { id: 1731840003, waktu: '2026-11-16T10:30:00.000Z', aktor: 'Admin TechCare', aksi: 'Update Stok Produk', target: 'Lenovo ThinkPad X1 Carbon Gen 9 (5 unit)' },
+        { id: 1731840004, waktu: '2026-11-15T09:05:00.000Z', aktor: 'Admin TechCare', aksi: 'Aktifkan Kupon Promo', target: 'TECHCARE10 (Diskon 10%)' }
+      ];
+      localStorage.setItem('techcare_audit_logs_v1', JSON.stringify(seed));
+      return seed;
     } catch {
       return [];
     }
   });
 
   const recordAudit = (aksi, target) => {
-    const entry = {
-      id: Date.now(),
-      waktu: new Date().toISOString(),
-      aktor: user?.email || 'admin@techcare.id',
+    const entry = appendAuditLog({
       aksi,
-      target: String(target || '')
-    };
-    setAuditLogs((prev) => {
-      const next = [entry, ...prev].slice(0, 60);
-      try {
-        localStorage.setItem('techcare_audit_logs_v1', JSON.stringify(next));
-      } catch {
-        // ignore storage quota
-      }
-      return next;
+      target: String(target || ''),
+      aktor: user?.email ? `${user.name || 'Admin'} (${user.email})` : 'admin@techcare.id',
+      role: user?.role || 'admin',
+      lokasi: getLocationHost(),
+      perangkat: detectDeviceSummary()
     });
+    setAuditLogs((prev) => [entry, ...prev].slice(0, 200));
+    if ((import.meta.env?.VITE_API_MODE || '').toLowerCase() === 'api') {
+      const token = localStorage.getItem('techcare_auth_token_v4');
+      if (token) {
+        fetch(`${import.meta.env?.VITE_API_URL || '/api'}/admin/audit-logs`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ aksi: entry.aksi, target: entry.target, perangkat: entry.perangkat })
+        }).catch(() => {});
+      }
+    }
+  };
+
+  const triggerCsvDownload = (filename, header, rows) => {
+    const escCsv = (val) => {
+      const s = String(val ?? '');
+      const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
+    const csv = '\uFEFF' + [header, ...rows].map((r) => r.map(escCsv).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }, 60000);
   };
 
   const handleExportOrdersCsv = () => {
-    const escCsv = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
-    const header = ['Invoice', 'Tanggal', 'Pembeli', 'Produk', 'Metode Bayar', 'Kurir', 'Resi', 'Total', 'Status'];
-    const rows = filteredAdminOrders.map((o) => [
+    if (filteredOrders.length === 0) {
+      showToast('Tidak ada data pesanan pada filter ini untuk diexport.');
+      return;
+    }
+    const header = ['Invoice', 'Tanggal (WIB)', 'Pembeli', 'Produk', 'Metode Bayar', 'Kurir', 'Resi', 'Total', 'Status'];
+    const rows = filteredOrders.map((o) => [
       o.nomorPesanan,
-      o.tanggal,
+      formatDate(o.tanggal),
       o.customer?.nama || '-',
-      (o.items || []).map((i) => `${i.nama} (${i.qty}x)`).join('; '),
+      (o.items || []).map((i) => `${i.nama} (${i.jumlah || i.qty || 1}x)`).join('; '),
       o.metodeBayar || '-',
       o.kurir || '-',
       o.resi || '-',
       o.total || 0,
       o.status || o.statusKey
     ]);
-    const csv = '\uFEFF' + [header, ...rows].map((r) => r.map(escCsv).join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    triggerCsvDownload(
+      `laporan-penjualan-techcare-${new Date().toISOString().slice(0, 10)}.csv`,
+      header,
+      rows
+    );
+    recordAudit('Export Laporan CSV', `${rows.length} pesanan`);
+    showToast(`Laporan CSV (${rows.length} pesanan) berhasil diunduh.`);
+  };
+
+  const handleExportOrdersExcel = async () => {
+    if (filteredOrders.length === 0) {
+      showToast('Tidak ada data pesanan pada filter ini untuk diexport.');
+      return;
+    }
+    const headerRow = [
+      { value: 'Invoice', fontWeight: 'bold', backgroundColor: '#F5F5F7' },
+      { value: 'Tanggal (WIB)', fontWeight: 'bold', backgroundColor: '#F5F5F7' },
+      { value: 'Pembeli', fontWeight: 'bold', backgroundColor: '#F5F5F7' },
+      { value: 'Produk', fontWeight: 'bold', backgroundColor: '#F5F5F7' },
+      { value: 'Metode Bayar', fontWeight: 'bold', backgroundColor: '#F5F5F7' },
+      { value: 'Kurir', fontWeight: 'bold', backgroundColor: '#F5F5F7' },
+      { value: 'Resi', fontWeight: 'bold', backgroundColor: '#F5F5F7' },
+      { value: 'Total (Rp)', fontWeight: 'bold', backgroundColor: '#F5F5F7' },
+      { value: 'Status', fontWeight: 'bold', backgroundColor: '#F5F5F7' }
+    ];
+    const dataRows = filteredOrders.map((o) => [
+      { type: String, value: String(o.nomorPesanan || '-') },
+      { type: String, value: formatDate(o.tanggal) },
+      { type: String, value: String(o.customer?.nama || '-') },
+      {
+        type: String,
+        value: (o.items || []).map((i) => `${i.nama} (${i.jumlah || i.qty || 1}x)`).join('; ') || '-'
+      },
+      { type: String, value: String(o.metodeBayar || '-') },
+      { type: String, value: String(o.kurir || '-') },
+      { type: String, value: String(o.resi || '-') },
+      { type: Number, value: Number(o.total || 0), format: '#,##0' },
+      { type: String, value: String(o.status || o.statusKey || '-') }
+    ]);
+    const columns = [
+      { width: 20 },
+      { width: 24 },
+      { width: 22 },
+      { width: 38 },
+      { width: 20 },
+      { width: 26 },
+      { width: 20 },
+      { width: 16 },
+      { width: 22 }
+    ];
+    await writeXlsxFile([headerRow, ...dataRows], {
+      columns,
+      fileName: `laporan-penjualan-techcare-${new Date().toISOString().slice(0, 10)}.xlsx`,
+      fontFamily: 'Arial',
+      fontSize: 11
+    });
+    recordAudit('Export Laporan Excel (.xlsx)', `${filteredOrders.length} pesanan`);
+    showToast(`Laporan Excel (${filteredOrders.length} pesanan) berhasil diunduh.`);
+  };
+
+  const handleExportProductsCsv = () => {
+    const header = ['id', 'nama', 'brand', 'kategori_slug', 'harga', 'stok', 'berat_gram', 'tagline'];
+    const rows = products.map((p) => {
+      const col = collections.find((c) => Number(c.id) === Number(p.collectionId));
+      return [
+        p.id,
+        p.nama,
+        p.brand || 'TECHCARE',
+        col?.slug || 'laptop-second',
+        Number(p.harga) || 0,
+        Number(p.stok) || 0,
+        Number(p.beratGram) || 1000,
+        p.tagline || ''
+      ];
+    });
+    triggerCsvDownload(
+      `katalog-produk-techcare-${new Date().toISOString().slice(0, 10)}.csv`,
+      header,
+      rows
+    );
+    recordAudit('Export Katalog Produk CSV', `${rows.length} produk`);
+    showToast(`Katalog CSV (${rows.length} produk) berhasil diunduh.`);
+  };
+
+  const handleImportProductsCsv = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      showToast('Ukuran file CSV maksimal 2 MB.');
+      return;
+    }
+
+    const parseCsvLine = (line) => {
+      const out = [];
+      let cur = '';
+      let inQuotes = false;
+      for (let i = 0; i < line.length; i += 1) {
+        const ch = line[i];
+        if (ch === '"') {
+          if (inQuotes && line[i + 1] === '"') {
+            cur += '"';
+            i += 1;
+          } else {
+            inQuotes = !inQuotes;
+          }
+        } else if (ch === ',' && !inQuotes) {
+          out.push(cur.trim());
+          cur = '';
+        } else {
+          cur += ch;
+        }
+      }
+      out.push(cur.trim());
+      return out;
+    };
+
+    try {
+      const text = (await file.text()).replace(/^\uFEFF/, '');
+      const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
+      if (lines.length < 2) {
+        showToast('File CSV kosong atau tidak memiliki baris data.');
+        return;
+      }
+      const headers = parseCsvLine(lines[0]).map((h) => h.toLowerCase());
+      const idx = (key) => headers.indexOf(key);
+      if (idx('nama') === -1 || idx('harga') === -1) {
+        showToast('Format CSV tidak valid: wajib memiliki kolom "nama" dan "harga".');
+        return;
+      }
+
+      let created = 0;
+      let updated = 0;
+      for (let r = 1; r < lines.length && r <= 200; r += 1) {
+        const cols = parseCsvLine(lines[r]);
+        const nama = cols[idx('nama')] || '';
+        const harga = Number(String(cols[idx('harga')] || '').replace(/[^\d]/g, ''));
+        if (!nama || !Number.isFinite(harga) || harga <= 0) continue;
+
+        const rawId = idx('id') !== -1 ? Number(cols[idx('id')]) : NaN;
+        const brand = (idx('brand') !== -1 && cols[idx('brand')]) || 'TECHCARE';
+        const slug = idx('kategori_slug') !== -1 ? cols[idx('kategori_slug')] : '';
+        const col = collections.find((c) => c.slug === slug) || collections[0];
+        const stok = idx('stok') !== -1 ? Math.max(0, parseInt(cols[idx('stok')], 10) || 0) : 5;
+        const beratGram =
+          idx('berat_gram') !== -1 ? Math.max(100, parseInt(cols[idx('berat_gram')], 10) || 1000) : 1000;
+        const tagline = idx('tagline') !== -1 ? cols[idx('tagline')] || '' : '';
+
+        const existing = Number.isFinite(rawId) ? products.find((p) => Number(p.id) === rawId) : null;
+        if (existing) {
+          const res = await updateProduct(existing.id, {
+            nama,
+            brand,
+            collectionId: col?.id || existing.collectionId,
+            harga,
+            stok,
+            beratGram,
+            tagline
+          });
+          if (res?.success) updated += 1;
+        } else {
+          const res = await createProduct({
+            nama,
+            brand,
+            collectionId: col?.id || 1,
+            harga,
+            stok,
+            beratGram,
+            tagline,
+            gambar: ['/images/products/thinkpad-x1-carbon-front.jpg']
+          });
+          if (res?.success) created += 1;
+        }
+      }
+
+      await loadData();
+      recordAudit('Import Produk CSV', `${created} baru, ${updated} diperbarui`);
+      showToast(`Impor CSV selesai: ${created} produk baru, ${updated} diperbarui.`);
+    } catch {
+      showToast('Gagal membaca file CSV produk.');
+    }
+  };
+
+  const handleExportAuditCsv = () => {
+    if (auditLogs.length === 0) {
+      showToast('Belum ada data audit log untuk diexport.');
+      return;
+    }
+    const header = ['ID Log', 'Waktu', 'Aksi', 'Target', 'Aktor', 'Peran', 'Lokasi / Host', 'Perangkat'];
+    const rows = auditLogs.map((l) => [
+      l.id,
+      l.waktu,
+      l.aksi,
+      l.target || '-',
+      l.aktor || '-',
+      l.role || '-',
+      l.lokasi || '-',
+      l.perangkat || '-'
+    ]);
+    triggerCsvDownload(
+      `audit-log-keamanan-techcare-${new Date().toISOString().slice(0, 10)}.csv`,
+      header,
+      rows
+    );
+    showToast(`Audit Log CSV (${rows.length} baris) berhasil diunduh.`);
+  };
+
+  const handleDownloadDbBackup = () => {
+    const safeUsers = usersList.map(({ passwordHash: _passwordHash, ...rest }) => rest);
+    const snapshot = {
+      schemaVersion: 'techcare-forensic-v1',
+      exportedAt: new Date().toISOString(),
+      exportedBy: user?.email || 'admin@techcare.id',
+      counts: {
+        products: products.length,
+        collections: collections.length,
+        discounts: discounts.length,
+        orders: orders.length,
+        users: safeUsers.length,
+        serviceBookings: serviceBookings.length,
+        auditLogs: auditLogs.length
+      },
+      data: {
+        products,
+        collections,
+        discounts,
+        orders,
+        users: safeUsers,
+        serviceBookings,
+        auditLogs
+      }
+    };
+    const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
+    a.style.display = 'none';
     a.href = url;
-    a.download = `laporan-penjualan-techcare-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.setAttribute('download', `techcare-db-backup-${new Date().toISOString().slice(0, 10)}.json`);
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
-    recordAudit('Export Laporan CSV', `${rows.length} pesanan`);
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    recordAudit('Unduh Backup DB (.json)', `${orders.length} pesanan, ${products.length} produk`);
+    showToast('Backup DB lengkap (.json) berhasil diunduh.');
   };
   const [previewProofModal, setPreviewProofModal] = useState(null);
 
@@ -155,6 +460,7 @@ export default function AdminDashboard({ onBackToShop }) {
   const [editingProduct, setEditingProduct] = useState(null);
   const [editName, setEditName] = useState('');
   const [editBrand, setEditBrand] = useState('');
+  const [editImage, setEditImage] = useState('');
   const [editCategory, setEditCategory] = useState('');
   const [editKondisi, setEditKondisi] = useState('');
   const [editPrice, setEditPrice] = useState('');
@@ -192,18 +498,35 @@ export default function AdminDashboard({ onBackToShop }) {
 
   const loadData = async () => {
     setLoading(true);
-    const [ordRes, prodRes, colRes, discRes, usrRes] = await Promise.all([
+    const [ordRes, prodRes, colRes, discRes, usrRes, srvList] = await Promise.all([
       getOrders(),
       getProducts(),
       getCollections(),
       getDiscounts(),
-      getUsers()
+      getUsers(),
+      fetchAdminBookingsApi()
     ]);
     if (ordRes.success) setOrders(ordRes.data);
     if (prodRes.success) setProducts(prodRes.data);
     if (colRes.success) setCollections(colRes.data);
     if (discRes.success) setDiscounts(discRes.data);
     if (usrRes.success) setUsersList(usrRes.data);
+    if (Array.isArray(srvList)) setServiceBookings(srvList);
+    if ((import.meta.env?.VITE_API_MODE || '').toLowerCase() === 'api') {
+      const token = localStorage.getItem('techcare_auth_token_v4');
+      if (token) {
+        fetch(`${import.meta.env?.VITE_API_URL || '/api'}/admin/audit-logs`, {
+          headers: { Authorization: `Bearer ${token}` }
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => {
+            if (d?.success && Array.isArray(d.logs) && d.logs.length > 0) {
+              setAuditLogs(d.logs);
+            }
+          })
+          .catch(() => {});
+      }
+    }
     setLoading(false);
   };
 
@@ -296,11 +619,51 @@ export default function AdminDashboard({ onBackToShop }) {
     });
   }, [orders, orderSearch, orderStatusFilter]);
 
+  useEffect(() => {
+    setOrdersPage(1);
+  }, [orderSearch, orderStatusFilter]);
+
+  const totalOrderPages = Math.max(1, Math.ceil(filteredOrders.length / ORDERS_PER_PAGE));
+  const paginatedOrders = useMemo(() => {
+    const start = (ordersPage - 1) * ORDERS_PER_PAGE;
+    return filteredOrders.slice(start, start + ORDERS_PER_PAGE);
+  }, [filteredOrders, ordersPage]);
+
   // === Action Handlers ===
   const handleCreateDiscount = async (e) => {
     e.preventDefault();
     if (!kodeDiskon.trim() || !nilaiDiskon) return;
     setSubmittingDiscount(true);
+    if (editingDiscountId) {
+      const updated = discounts.map((d) =>
+        d.id === editingDiscountId
+          ? {
+              ...d,
+              kode: kodeDiskon.toUpperCase().trim(),
+              nama: namaDiskon || `Diskon ${kodeDiskon.toUpperCase()}`,
+              tipe: tipeDiskon,
+              nilai: Number(nilaiDiskon),
+              minBelanja: Number(minBelanja) || 0,
+              kuota: Number(kuotaDiskon) || 50
+            }
+          : d
+      );
+      setDiscounts(updated);
+      try {
+        localStorage.setItem('techcare_discounts_v4', JSON.stringify(updated));
+      } catch {
+        // ignore
+      }
+      setSubmittingDiscount(false);
+      setShowAddDiscountModal(false);
+      setEditingDiscountId(null);
+      setKodeDiskon('');
+      setNamaDiskon('');
+      setNilaiDiskon('');
+      recordAudit('Edit Kupon Promo', kodeDiskon.toUpperCase().trim());
+      showToast(`Kupon "${kodeDiskon.toUpperCase().trim()}" berhasil diperbarui.`);
+      return;
+    }
     const res = await createDiscount({
       kode: kodeDiskon,
       nama: namaDiskon || `Diskon ${kodeDiskon.toUpperCase()}`,
@@ -325,6 +688,30 @@ export default function AdminDashboard({ onBackToShop }) {
   const handleToggleDiscount = async (id) => {
     await toggleDiscountStatus(id);
     loadData();
+  };
+
+  const handleOpenEditDiscount = (d) => {
+    setEditingDiscountId(d.id);
+    setKodeDiskon(d.kode || '');
+    setNamaDiskon(d.nama || '');
+    setTipeDiskon(d.tipe || 'persen');
+    setNilaiDiskon(String(d.nilai ?? ''));
+    setMinBelanja(String(d.minBelanja ?? '0'));
+    setKuotaDiskon(String(d.kuota ?? '50'));
+    setShowAddDiscountModal(true);
+  };
+
+  const handleDeleteDiscount = (id, kode) => {
+    if (!window.confirm(`Hapus kupon "${kode}"?`)) return;
+    const updated = discounts.filter((d) => d.id !== id);
+    setDiscounts(updated);
+    try {
+      localStorage.setItem('techcare_discounts_v4', JSON.stringify(updated));
+    } catch {
+      // ignore
+    }
+    recordAudit('Hapus Kupon Promo', kode);
+    showToast(`Kupon "${kode}" berhasil dihapus.`);
   };
 
   const handleVerifyPayment = async (orderId, action) => {
@@ -419,6 +806,7 @@ export default function AdminDashboard({ onBackToShop }) {
     setEditingProduct(p);
     setEditName(p.nama || '');
     setEditBrand(p.brand || '');
+    setEditImage((p.gambar && p.gambar[0]) || '');
     setEditCategory(p.koleksi || collections[0]?.nama || 'Laptop Second');
     setEditKondisi(p.kondisi || 'Grade A • Mulus 95%');
     setEditPrice(String(p.harga || ''));
@@ -448,8 +836,10 @@ export default function AdminDashboard({ onBackToShop }) {
       harga: editPrice,
       stok: editStock,
       beratGram: editWeight,
-      deskripsi: editDeskripsi
+      deskripsi: editDeskripsi,
+      ...(editImage ? { gambar: [editImage, ...((editingProduct.gambar || []).slice(1))] } : {})
     });
+    recordAudit('Edit Produk', editName);
     setSubmittingEdit(false);
     setEditingProduct(null);
     showToast(`Produk "${editName}" berhasil diperbarui!`);
@@ -528,6 +918,18 @@ export default function AdminDashboard({ onBackToShop }) {
     }
   };
 
+  const handleDeleteUser = async (usr) => {
+    if (!window.confirm(`Hapus akun "${usr.name}" (${usr.email}) secara permanen?`)) return;
+    const res = await deleteUserByAdmin(usr.id);
+    if (res.success) {
+      recordAudit('Hapus Pengguna', `${usr.name} (${usr.email})`);
+      showToast(`Akun ${usr.name} berhasil dihapus.`);
+      loadData();
+    } else {
+      alert(res.error || 'Gagal menghapus pengguna.');
+    }
+  };
+
   const handleCreateUser = async (e) => {
     e.preventDefault();
     setUserFormError('');
@@ -567,13 +969,20 @@ export default function AdminDashboard({ onBackToShop }) {
     }
   };
 
+  useEffect(() => {
+    if (showAddProductModal || editingProduct) {
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    }
+  }, [showAddProductModal, editingProduct]);
+
   const totalInventoryUnits = products.reduce((s, p) => s + (Number(p.stok) || 0), 0);
   const activeStatusSegments = orderStatusChart.filter((r) => r.count > 0);
   const totalStatusCount = Math.max(1, orders.length);
 
   return (
-    <div className="bg-[#F5F5F7] text-[#1D1D1F] py-7 sm:py-10 pb-16">
-      <div className="max-w-[1120px] mx-auto px-4 sm:px-6 space-y-6">
+    <div className="bg-[#F5F5F7] text-[#1D1D1F] min-h-screen">
+      {!showAddProductModal && !editingProduct && (
+      <div className="max-w-[1120px] mx-auto px-4 sm:px-6 py-7 sm:py-10 pb-16 space-y-6">
         {/* 1. Compact App Store Connect Header */}
         <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
@@ -597,27 +1006,17 @@ export default function AdminDashboard({ onBackToShop }) {
             </button>
             <button
               type="button"
-              onClick={() => {
-                if (!window.confirm('Reset semua data demo (produk, pesanan, promo, audit log) ke kondisi awal?')) return;
-                [
-                  'techcare_products_v4',
-                  'techcare_collections_v4',
-                  'techcare_discounts_v4',
-                  'techcare_orders_v4',
-                  'techcare_audit_logs_v1',
-                  'techcare_login_lock_v1'
-                ].forEach((k) => localStorage.removeItem(k));
-                window.location.reload();
-              }}
-              className="h-[36px] px-3 rounded-[980px] bg-white ring-1 ring-black/[0.06] text-[12px] font-medium text-[#6E6E73] hover:text-[#1D1D1F] transition-colors cursor-pointer"
-              title="Reset data demo ke kondisi awal"
+              onClick={handleDownloadDbBackup}
+              className="inline-flex items-center gap-1.5 h-[36px] px-3 rounded-[980px] bg-white ring-1 ring-black/[0.06] text-[12px] font-medium text-[#0071E3] hover:bg-[#F5F5F7] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+              title="Unduh snapshot lengkap database beserta gambar & audit log (.json)"
             >
-              Reset Demo
+              <Download size={13} strokeWidth={1.8} />
+              <span>Backup DB</span>
             </button>
             <button
               type="button"
               onClick={onBackToShop}
-              className="h-[38px] px-4 rounded-[980px] bg-white hover:bg-[#EFEFF2] text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.04)] ring-1 ring-black/[0.06] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="h-[36px] px-3.5 rounded-[980px] bg-white hover:bg-[#EFEFF2] text-[#1D1D1F] shadow-[0_1px_2px_rgba(0,0,0,0.04)] ring-1 ring-black/[0.06] text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
             >
               <ArrowLeft size={14} strokeWidth={1.8} />
               <span>Lihat Toko</span>
@@ -625,7 +1024,7 @@ export default function AdminDashboard({ onBackToShop }) {
             <button
               type="button"
               onClick={logout}
-              className="h-[38px] px-4 rounded-[980px] bg-white hover:bg-[#D70015] text-[#D70015] hover:text-white shadow-[0_1px_2px_rgba(0,0,0,0.04)] ring-1 ring-black/[0.06] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="h-[36px] px-3.5 rounded-[980px] bg-white hover:bg-[#D70015] text-[#D70015] hover:text-white shadow-[0_1px_2px_rgba(0,0,0,0.04)] ring-1 ring-black/[0.06] text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
               title="Keluar"
               aria-label="Keluar Admin"
             >
@@ -638,15 +1037,17 @@ export default function AdminDashboard({ onBackToShop }) {
         {/* Feedback Toast */}
         <AnimatePresence>
           {feedback && (
-            <motion.div
-              initial={{ opacity: 0, y: -8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              className="bg-[#1D1D1F] text-white px-5 py-3.5 rounded-[16px] text-[13px] flex items-center gap-2.5"
-            >
-              <ShieldCheck size={16} className="text-[#30D158] shrink-0" />
-              <span>{feedback}</span>
-            </motion.div>
+            <div className="fixed top-20 inset-x-0 z-50 flex justify-center px-4 pointer-events-none">
+              <motion.div
+                initial={{ opacity: 0, y: -8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                className="pointer-events-auto w-full max-w-md bg-[#1D1D1F]/95 backdrop-blur-xl text-white px-5 py-3.5 rounded-[16px] text-[13px] shadow-2xl flex items-center gap-2.5"
+              >
+                <ShieldCheck size={16} className="text-[#30D158] shrink-0" />
+                <span>{feedback}</span>
+              </motion.div>
+            </div>
           )}
         </AnimatePresence>
 
@@ -783,15 +1184,16 @@ export default function AdminDashboard({ onBackToShop }) {
         </section>
 
         {/* 4. macOS Segmented Navigation Control */}
-        <div className="overflow-x-auto no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0">
-          <div className="inline-flex items-center gap-1 p-1 rounded-[14px] bg-[#E8E8ED]/80">
+        <div className="w-full sm:w-fit overflow-x-auto no-scrollbar rounded-[14px] bg-[#E8E8ED]/80 p-1">
+          <div className="inline-flex items-center gap-1 min-w-max">
             {[
               { key: 'orders', label: `Pesanan (${orders.length})` },
               { key: 'products', label: `Produk (${products.length})` },
               { key: 'categories', label: `Kategori (${collections.length})` },
               { key: 'discounts', label: `Kupon (${discounts.length})` },
               { key: 'users', label: `Pengguna (${usersList.length})` },
-              { key: 'audit', label: `Audit Log (${auditLogs.length})` }
+              { key: 'audit', label: `Audit Log (${auditLogs.length})` },
+              { key: 'services', label: `Servis (${serviceBookings.length})` }
             ].map((tab) => {
               const isActive = activeTab === tab.key;
               return (
@@ -846,29 +1248,41 @@ export default function AdminDashboard({ onBackToShop }) {
                     </button>
                   )}
                 </div>
-                <select
-                  value={orderStatusFilter}
-                  onChange={(e) => setOrderStatusFilter(e.target.value)}
-                  className="h-[40px] px-3.5 rounded-[12px] bg-[#F5F5F7] text-[13px] font-medium text-[#1D1D1F] cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#0071E3]"
-                >
-                  <option value="all">Semua Status</option>
-                  <option value="pending">Menunggu Bayar</option>
-                  <option value="awaiting_verification">Perlu Verifikasi Bukti</option>
-                  <option value="paid">Dibayar</option>
-                  <option value="processing">Dikemas &amp; QC</option>
-                  <option value="shipped">Dikirim</option>
-                  <option value="completed">Selesai</option>
-                  <option value="cancelled">Dibatalkan</option>
-                </select>
                 <button
                   type="button"
-                  onClick={handleExportOrdersCsv}
+                  onClick={handleExportOrdersExcel}
                   className="inline-flex items-center justify-center gap-1.5 h-[38px] px-3.5 rounded-[10px] bg-[#1D1D1F] hover:bg-[#333336] text-white text-[13px] font-medium transition-colors cursor-pointer shrink-0"
                 >
                   <Download size={14} strokeWidth={1.8} />
-                  <span>Export CSV</span>
+                  <span>Excel</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportOrdersCsv}
+                  className="inline-flex items-center justify-center gap-1.5 h-[38px] px-3.5 rounded-[10px] bg-[#F5F5F7] hover:bg-[#E8E8ED] text-[#1D1D1F] text-[13px] font-medium transition-colors cursor-pointer shrink-0"
+                >
+                  <Download size={14} strokeWidth={1.8} />
+                  <span>CSV</span>
                 </button>
               </div>
+            </div>
+
+            {/* AppleSelect Status Filter */}
+            <div className="w-full sm:w-56">
+              <AppleSelect
+                value={orderStatusFilter}
+                onChange={setOrderStatusFilter}
+                options={[
+                  { value: 'all', label: 'Semua Status' },
+                  { value: 'pending', label: 'Menunggu Bayar' },
+                  { value: 'awaiting_verification', label: 'Perlu Verifikasi Bukti' },
+                  { value: 'paid', label: 'Dibayar' },
+                  { value: 'processing', label: 'Dikemas & QC' },
+                  { value: 'shipped', label: 'Dikirim' },
+                  { value: 'completed', label: 'Selesai' },
+                  { value: 'cancelled', label: 'Dibatalkan' }
+                ]}
+              />
             </div>
 
             {loading ? (
@@ -878,128 +1292,130 @@ export default function AdminDashboard({ onBackToShop }) {
                 Tidak ada pesanan yang cocok dengan filter saat ini.
               </p>
             ) : (
+              <>
               <div className="divide-y divide-[#E5E5EA]">
-                {filteredOrders.map((ord) => {
+                {paginatedOrders.map((ord) => {
                   const badge = getStatusBadge(ord.statusKey || ord.paymentStatus);
                   const stStyle = getAppleStatusDot(ord.statusKey || ord.paymentStatus);
                   const isAwaiting = ord.paymentStatus === 'awaiting_verification';
                   return (
-                    <div key={ord.id} className="py-5 first:pt-1 last:pb-1 space-y-3.5">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                        <div className="flex items-center gap-3 flex-wrap">
-                          <span className="text-[15px] font-semibold text-[#1D1D1F] tabular-nums">
-                            #{ord.nomorPesanan}
-                          </span>
-                          <span className={`inline-flex items-center gap-1.5 text-[13px] font-medium ${stStyle.text}`}>
-                            <span className={`w-1.5 h-1.5 rounded-full ${stStyle.dot}`} />
-                            <span>{ord.status || badge.label}</span>
-                          </span>
-                          <span className="text-[12px] text-[#86868B]">{formatDate(ord.tanggal)}</span>
-                        </div>
-
-                        <div className="text-left sm:text-right">
-                          <span className="text-[16px] font-semibold text-[#1D1D1F] tabular-nums">
-                            {formatIDR(ord.total)}
-                          </span>
-                          {ord.uniqueCode > 0 && (
-                            <span className="text-[12px] text-[#86868B] ml-2">
-                              (+{ord.uniqueCode} · {ord.metodeBayar})
+                    <div key={ord.id} className="py-5 first:pt-2 last:pb-2 space-y-3.5">
+                      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex items-center gap-2.5 flex-wrap">
+                            <span className="text-[15px] font-semibold text-[#1D1D1F] tabular-nums tracking-[-0.01em]">
+                              #{ord.nomorPesanan}
                             </span>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[13px]">
-                        <div>
-                          <span className="text-[12px] text-[#86868B] block">Pembeli</span>
-                          <p className="font-medium text-[#1D1D1F]">
-                            {ord.customer?.nama} · <span className="text-[#6E6E73] font-normal">{ord.customer?.kota}</span>
-                          </p>
-                        </div>
-                        <div>
-                          <span className="text-[12px] text-[#86868B] block">Perangkat</span>
-                          {(ord.items || []).map((it, idx) => (
-                            <p key={idx} className="text-[#1D1D1F] truncate">
-                              {it.nama} ({it.jumlah}×)
-                            </p>
-                          ))}
-                        </div>
-                        <div>
-                          <span className="text-[12px] text-[#86868B] block">Pengiriman</span>
-                          <p className="text-[#1D1D1F] truncate">
-                            {ord.kurir || 'JNE Reguler'} ·{' '}
-                            <span className="text-[#6E6E73]">{ord.resi || 'Belum ada resi'}</span>
-                          </p>
-                        </div>
-                      </div>
-
-                      {ord.paymentProofUrl && (
-                        <div className="p-3 rounded-[14px] bg-[#F5F5F7] flex items-center justify-between gap-3 flex-wrap">
-                          <div className="flex items-center gap-3 min-w-0">
-                            <img
-                              src={ord.paymentProofUrl}
-                              alt="Bukti bayar"
-                              className="w-10 h-10 rounded-lg object-cover bg-white shrink-0"
-                            />
-                            <div className="min-w-0 text-[13px]">
-                              <p className="font-medium text-[#1D1D1F]">Bukti pembayaran terlampir</p>
-                              <p className="text-[12px] text-[#6E6E73] truncate">
-                                {ord.paymentNotes || 'Siap diperiksa oleh admin.'}
-                              </p>
-                            </div>
+                            <span className={`inline-flex items-center gap-1.5 text-[12px] font-semibold ${stStyle.text}`}>
+                              <span className={`w-1.5 h-1.5 rounded-full ${stStyle.dot}`} />
+                              <span>{ord.status || badge.label}</span>
+                            </span>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => setPreviewProofModal(ord)}
-                            className="h-[34px] px-3.5 rounded-[980px] bg-white hover:bg-[#E8E8ED] text-[12px] font-medium text-[#1D1D1F] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                          >
-                            <Eye size={13} />
-                            <span>Lihat Bukti</span>
-                          </button>
+                          <p className="text-[12px] text-[#86868B]">{formatDate(ord.tanggal)}</p>
                         </div>
-                      )}
 
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          {isAwaiting && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => handleVerifyPayment(ord.id, 'approve')}
-                                className="h-[36px] px-4 rounded-[980px] bg-[#0071E3] hover:bg-[#0077ED] text-white text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                              >
-                                <CheckCircle2 size={14} />
-                                <span>Setujui Bayar</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleVerifyPayment(ord.id, 'reject')}
-                                className="h-[36px] px-4 rounded-[980px] bg-[#F5F5F7] hover:bg-[#D70015] text-[#D70015] hover:text-white text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                              >
-                                <XCircle size={14} />
-                                <span>Tolak</span>
-                              </button>
-                            </>
+                        <div className="text-left sm:text-right shrink-0">
+                          <p className="text-[17px] font-semibold text-[#1D1D1F] tabular-nums tracking-[-0.01em]">
+                            {formatIDR(ord.total)}
+                          </p>
+                          <p className="text-[12px] text-[#6E6E73]">
+                            {ord.metodeBayar || 'Transfer Bank'}
+                            {ord.uniqueCode > 0 ? ` · Kode +${ord.uniqueCode}` : ''}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="bg-[#F5F5F7] rounded-[16px] p-3.5 sm:p-4 grid grid-cols-1 md:grid-cols-3 gap-3 text-[13px]">
+                        <div className="min-w-0">
+                          <span className="text-[11px] font-medium text-[#86868B] block mb-0.5">Pembeli</span>
+                          <p className="font-medium text-[#1D1D1F] break-words">
+                            {ord.customer?.nama}
+                            {ord.customer?.kota ? (
+                              <span className="text-[#6E6E73] font-normal"> · {ord.customer.kota}</span>
+                            ) : null}
+                          </p>
+                        </div>
+                        <div className="min-w-0">
+                          <span className="text-[11px] font-medium text-[#86868B] block mb-0.5">Perangkat</span>
+                          <div className="space-y-0.5">
+                            {(ord.items || []).map((it, idx) => (
+                              <p key={idx} className="text-[#1D1D1F] break-words">
+                                {it.nama} <span className="text-[#6E6E73]">× {it.jumlah}</span>
+                              </p>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="min-w-0">
+                          <span className="text-[11px] font-medium text-[#86868B] block mb-0.5">Pengiriman</span>
+                          <p className="text-[#1D1D1F] break-words">{ord.kurir || 'JNE Reguler'}</p>
+                          <p className="text-[12px] text-[#6E6E73] tabular-nums mt-0.5 break-all">
+                            {ord.resi ? `Resi: ${ord.resi}` : 'Resi belum diinput'}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <div className="text-[12px] text-[#6E6E73]">
+                          {ord.paymentProofUrl ? (
+                            isAwaiting ? (
+                              <span className="text-[#B25000] font-medium">
+                                Bukti pembayaran menunggu verifikasi admin
+                              </span>
+                            ) : (
+                              <span>Bukti pembayaran terlampir</span>
+                            )
+                          ) : (
+                            <span>Belum ada bukti pembayaran</span>
                           )}
                         </div>
 
                         <button
                           type="button"
-                          onClick={() => handleOpenTrackingModal(ord)}
-                          className={`h-[36px] px-4 rounded-[980px] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                          onClick={() => onViewOrder?.(ord.nomorPesanan)}
+                          className={`w-full sm:w-auto h-[42px] sm:h-[36px] px-5 rounded-[980px] text-[13px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
                             isAwaiting
-                              ? 'bg-[#F5F5F7] hover:bg-[#E8E8ED] text-[#1D1D1F]'
-                              : 'bg-[#0071E3] hover:bg-[#0077ED] text-white'
+                              ? 'bg-[#0071E3] hover:bg-[#0077ED] text-white'
+                              : 'bg-white hover:bg-[#F5F5F7] text-[#1D1D1F] ring-1 ring-black/[0.08]'
                           }`}
                         >
-                          <Truck size={14} />
-                          <span>Update Status &amp; Resi</span>
+                          <Eye size={14} />
+                          <span>{isAwaiting ? 'Periksa & Verifikasi' : 'Lihat Detail'}</span>
                         </button>
                       </div>
                     </div>
                   );
                 })}
               </div>
+              {filteredOrders.length > ORDERS_PER_PAGE && (
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-[#E5E5EA]">
+                  <span className="text-[12px] text-[#6E6E73] tabular-nums">
+                    Menampilkan {(ordersPage - 1) * ORDERS_PER_PAGE + 1}–
+                    {Math.min(ordersPage * ORDERS_PER_PAGE, filteredOrders.length)} dari {filteredOrders.length} pesanan
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={ordersPage <= 1}
+                      onClick={() => setOrdersPage((p) => Math.max(1, p - 1))}
+                      className="h-[34px] px-3.5 rounded-[980px] bg-[#F5F5F7] hover:bg-[#E8E8ED] disabled:opacity-40 text-[12px] font-medium text-[#1D1D1F] cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      Sebelumnya
+                    </button>
+                    <span className="text-[12px] font-medium text-[#1D1D1F] tabular-nums px-1.5">
+                      {ordersPage} / {totalOrderPages}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={ordersPage >= totalOrderPages}
+                      onClick={() => setOrdersPage((p) => Math.min(totalOrderPages, p + 1))}
+                      className="h-[34px] px-3.5 rounded-[980px] bg-[#F5F5F7] hover:bg-[#E8E8ED] disabled:opacity-40 text-[12px] font-medium text-[#1D1D1F] cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      Berikutnya
+                    </button>
+                  </div>
+                </div>
+              )}
+              </>
             )}
           </section>
         )}
@@ -1016,26 +1432,105 @@ export default function AdminDashboard({ onBackToShop }) {
                   Tambah, ubah harga dan stok, atau hapus produk katalog.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowAddProductModal(true)}
-                className="h-[38px] px-4 rounded-[980px] bg-[#0071E3] hover:bg-[#0077ED] text-white text-[13px] font-medium inline-flex items-center gap-1.5 self-start sm:self-auto transition-colors cursor-pointer"
-              >
-                <Plus size={15} />
-                <span>Tambah Produk</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                <button
+                  type="button"
+                  onClick={handleExportProductsCsv}
+                  className="h-[38px] px-3.5 rounded-[980px] bg-[#F5F5F7] hover:bg-[#E8E8ED] text-[#1D1D1F] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Download size={14} />
+                  <span>Template CSV</span>
+                </button>
+                <label className="h-[38px] px-3.5 rounded-[980px] bg-[#F5F5F7] hover:bg-[#E8E8ED] text-[#1D1D1F] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer">
+                  <Upload size={14} />
+                  <span>Impor CSV</span>
+                  <input
+                    type="file"
+                    accept=".csv,text/csv"
+                    onChange={handleImportProductsCsv}
+                    className="hidden"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setShowAddProductModal(true)}
+                  className="h-[38px] px-4 rounded-[980px] bg-[#0071E3] hover:bg-[#0077ED] text-white text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Plus size={15} />
+                  <span>Tambah Produk</span>
+                </button>
+              </div>
             </div>
 
             <div className="overflow-x-auto -mx-5 px-5 sm:mx-0 sm:px-0">
-              <table className="w-full text-left text-[13px] min-w-[660px]">
+              {/* Mobile Apple Card List */}
+              <div className="md:hidden divide-y divide-[#E5E5EA]">
+                {products.map((p) => (
+                  <div key={p.id} className="py-3.5 flex items-start gap-3">
+                    <div className="w-14 h-14 rounded-[14px] bg-[#F5F5F7] p-1.5 flex items-center justify-center shrink-0">
+                      <img
+                        src={p.gambar?.[0]}
+                        alt={p.nama}
+                        className="max-h-full max-w-full object-contain"
+                      />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="font-semibold text-[14px] text-[#1D1D1F] leading-snug line-clamp-1">{p.nama}</p>
+                      <p className="text-[12px] text-[#6E6E73] mt-0.5 truncate">
+                        {p.koleksi} · {formatWeight(p.beratGram || 1000)}
+                      </p>
+                      <div className="flex items-center justify-between gap-2 mt-2">
+                        <div className="flex items-center gap-2.5">
+                          <span className="font-semibold text-[14px] text-[#1D1D1F] tabular-nums">
+                            {formatIDR(p.harga)}
+                          </span>
+                          <span
+                            className={`text-[12px] font-semibold px-2.5 py-0.5 rounded-full tabular-nums ${
+                              Number(p.stok) === 0
+                                ? 'bg-[#FF3B30]/15 text-[#D70015]'
+                                : Number(p.stok) <= 5
+                                ? 'bg-[#FF9500]/15 text-[#B25000]'
+                                : 'bg-[#34C759]/15 text-[#1A7F37]'
+                            }`}
+                          >
+                            {p.stok} unit
+                          </span>
+                        </div>
+                        <div className="inline-flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => openEditProduct(p)}
+                            className="w-8 h-8 rounded-full bg-[#F5F5F7] text-[#424245] hover:text-[#1D1D1F] inline-flex items-center justify-center"
+                            aria-label={`Edit ${p.nama}`}
+                          >
+                            <Edit3 size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteProduct(p.id, p.nama)}
+                            className="w-8 h-8 rounded-full bg-[#F5F5F7] text-[#86868B] hover:text-[#D70015] inline-flex items-center justify-center"
+                            aria-label={`Hapus ${p.nama}`}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop Table */}
+              <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left text-[13px] min-w-[680px]">
                 <thead>
                   <tr className="border-b border-[#E5E5EA] text-[#86868B] text-[12px]">
-                    <th className="py-2.5 font-medium">Produk</th>
-                    <th className="py-2.5 font-medium">Kategori</th>
-                    <th className="py-2.5 font-medium">Berat</th>
-                    <th className="py-2.5 font-medium">Harga</th>
-                    <th className="py-2.5 font-medium">Stok</th>
-                    <th className="py-2.5 text-right font-medium">Aksi</th>
+                    <th className="py-2.5 pr-4 font-medium">Produk</th>
+                    <th className="py-2.5 px-3 font-medium">Kategori</th>
+                    <th className="py-2.5 px-3 font-medium">Berat</th>
+                    <th className="py-2.5 px-3 font-medium">Harga</th>
+                    <th className="py-2.5 px-3 font-medium">Stok</th>
+                    <th className="py-2.5 pl-3 text-right font-medium">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E5E5EA]">
@@ -1058,12 +1553,12 @@ export default function AdminDashboard({ onBackToShop }) {
                           </div>
                         </div>
                       </td>
-                      <td className="py-3.5 text-[#424245]">{p.koleksi}</td>
-                      <td className="py-3.5 text-[#6E6E73] tabular-nums">{formatWeight(p.beratGram || 1000)}</td>
-                      <td className="py-3.5 font-semibold text-[#1D1D1F] tabular-nums">
+                      <td className="py-3.5 px-3 text-[#424245]">{p.koleksi}</td>
+                      <td className="py-3.5 px-3 text-[#6E6E73] tabular-nums whitespace-nowrap">{formatWeight(p.beratGram || 1000)}</td>
+                      <td className="py-3.5 px-3 font-semibold text-[#1D1D1F] tabular-nums whitespace-nowrap">
                         {formatIDR(p.harga)}
                       </td>
-                      <td className="py-3.5">
+                      <td className="py-3.5 px-3 whitespace-nowrap">
                         <span
                           className={`text-[13px] font-medium tabular-nums ${
                             Number(p.stok) === 0
@@ -1102,6 +1597,7 @@ export default function AdminDashboard({ onBackToShop }) {
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           </section>
         )}
@@ -1144,7 +1640,7 @@ export default function AdminDashboard({ onBackToShop }) {
                       <div className="min-w-0">
                         <p className="text-[15px] font-semibold text-[#1D1D1F] truncate">{col.nama}</p>
                         <p className="text-[12px] text-[#6E6E73] truncate">
-                          /{col.slug} · {count} produk
+                          {count} produk
                         </p>
                       </div>
                     </div>
@@ -1195,7 +1691,50 @@ export default function AdminDashboard({ onBackToShop }) {
               </button>
             </div>
 
-            <div className="overflow-x-auto -mx-5 px-5 sm:mx-0 sm:px-0">
+            {/* Mobile Apple Cards: Kupon */}
+            <div className="md:hidden divide-y divide-[#E5E5EA]">
+              {discounts.map((d) => (
+                <div key={d.id} className="py-3.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[14px] text-[#1D1D1F]">{d.kode}</span>
+                    <span className={`text-[12px] font-semibold px-2.5 py-0.5 rounded-full ${d.aktif ? 'bg-[#34C759]/15 text-[#1A7F37]' : 'bg-[#8E8E93]/15 text-[#6E6E73]'}`}>
+                      {d.aktif ? 'Aktif' : 'Nonaktif'}
+                    </span>
+                  </div>
+                  <p className="text-[13px] text-[#424245]">{d.nama}</p>
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <div className="text-[12px] text-[#6E6E73] tabular-nums">
+                      Potongan <span className="font-semibold text-[#1D1D1F]">{d.tipe === 'persen' ? `${d.nilai}%` : formatIDR(d.nilai)}</span> · Min. {formatIDR(d.minBelanja)}
+                    </div>
+                    <div className="inline-flex items-center gap-3 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditDiscount(d)}
+                        className="text-[13px] font-medium text-[#1D1D1F]"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleDiscount(d.id)}
+                        className="text-[13px] font-medium text-[#0071E3]"
+                      >
+                        {d.aktif ? 'Nonaktifkan' : 'Aktifkan'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteDiscount(d.id, d.kode)}
+                        className="text-[13px] font-medium text-[#D70015]"
+                      >
+                        Hapus
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-[13px] min-w-[580px]">
                 <thead>
                   <tr className="border-b border-[#E5E5EA] text-[#86868B] text-[12px]">
@@ -1222,13 +1761,29 @@ export default function AdminDashboard({ onBackToShop }) {
                         </span>
                       </td>
                       <td className="py-3.5 text-right">
-                        <button
-                          type="button"
-                          onClick={() => handleToggleDiscount(d.id)}
-                          className="text-[13px] font-medium text-[#0071E3] hover:underline cursor-pointer"
-                        >
-                          {d.aktif ? 'Nonaktifkan' : 'Aktifkan'}
-                        </button>
+                        <div className="inline-flex items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditDiscount(d)}
+                            className="text-[13px] font-medium text-[#1D1D1F] hover:underline cursor-pointer"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleDiscount(d.id)}
+                            className="text-[13px] font-medium text-[#0071E3] hover:underline cursor-pointer"
+                          >
+                            {d.aktif ? 'Nonaktifkan' : 'Aktifkan'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteDiscount(d.id, d.kode)}
+                            className="text-[13px] font-medium text-[#D70015] hover:underline cursor-pointer"
+                          >
+                            Hapus
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -1250,6 +1805,25 @@ export default function AdminDashboard({ onBackToShop }) {
                   Kelola role Admin dan Buyer atau tambah akun tim baru.
                 </p>
               </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={userSearch}
+                  onChange={(e) => { setUserSearch(e.target.value); setUserPage(1); }}
+                  placeholder="Cari nama / email..."
+                  className="h-[36px] w-44 px-3 rounded-[10px] bg-[#767680]/[0.12] text-[13px] text-[#1D1D1F] placeholder:text-[#8E8E93] focus:outline-none focus-visible:ring-0"
+                />
+                <AppleSelect
+                  value={userRoleFilter}
+                  onChange={(val) => { setUserRoleFilter(val); setUserPage(1); }}
+                  options={[
+                    { value: 'all', label: 'Semua Role' },
+                    { value: 'admin', label: 'Admin' },
+                    { value: 'buyer', label: 'Pembeli' },
+                  ]}
+                  className="w-36"
+                />
+              </div>
               <button
                 type="button"
                 onClick={() => {
@@ -1263,7 +1837,70 @@ export default function AdminDashboard({ onBackToShop }) {
               </button>
             </div>
 
-            <div className="overflow-x-auto -mx-5 px-5 sm:mx-0 sm:px-0">
+            {/* Mobile Apple Cards: Pengguna */}
+            <div className="md:hidden divide-y divide-[#E5E5EA]">
+              {usersList
+                .filter((u) => {
+                  const matchRole = userRoleFilter === 'all' || u.role === userRoleFilter;
+                  const q = userSearch.trim().toLowerCase();
+                  const matchSearch =
+                    !q ||
+                    (u.name || '').toLowerCase().includes(q) ||
+                    (u.email || '').toLowerCase().includes(q);
+                  return matchRole && matchSearch;
+                })
+                .slice((userPage - 1) * 10, userPage * 10)
+                .map((u) => {
+                  const isSelf = user && String(user.id) === String(u.id);
+                  return (
+                    <div key={u.id} className="py-3.5 space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-semibold text-[14px] text-[#1D1D1F] truncate">
+                            {u.name} {isSelf && <span className="text-[12px] font-normal text-[#86868B]">(Anda)</span>}
+                          </p>
+                          <p className="text-[12px] text-[#6E6E73] truncate">{u.email}</p>
+                        </div>
+                        <span className={`text-[12px] font-semibold px-2.5 py-0.5 rounded-full shrink-0 ${u.isActive !== false ? 'bg-[#34C759]/15 text-[#1A7F37]' : 'bg-[#FF3B30]/15 text-[#D70015]'}`}>
+                          {u.isActive !== false ? 'Aktif' : 'Nonaktif'}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[12px] text-[#6E6E73]">
+                        <span>{u.phone || '—'} · <span className="capitalize font-medium text-[#1D1D1F]">{u.role}</span></span>
+                        {!isSelf && (
+                          <div className="inline-flex items-center gap-2.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleChangeUserRole(u)}
+                              className="px-3 py-1 rounded-full bg-[#F5F5F7] text-[#1D1D1F] font-medium"
+                            >
+                              Jadikan {u.role === 'admin' ? 'Buyer' : 'Admin'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleUserActive(u)}
+                              className="text-[#D70015] font-medium"
+                            >
+                              {u.isActive !== false ? 'Nonaktifkan' : 'Aktifkan'}
+                            </button>
+                            {u.role !== 'admin' && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteUser(u)}
+                                className="text-[#D70015] font-medium"
+                              >
+                                Hapus
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-[13px] min-w-[600px]">
                 <thead>
                   <tr className="border-b border-[#E5E5EA] text-[#86868B] text-[12px]">
@@ -1275,7 +1912,20 @@ export default function AdminDashboard({ onBackToShop }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E5E5EA]">
-                  {usersList.map((u) => {
+                  {usersList
+                    .filter((u) => {
+                      const matchRole =
+                        userRoleFilter === 'all' ||
+                        (userRoleFilter === 'admin' ? u.role === 'admin' : u.role !== 'admin');
+                      const q = userSearch.trim().toLowerCase();
+                      const matchSearch =
+                        !q ||
+                        (u.name || '').toLowerCase().includes(q) ||
+                        (u.email || '').toLowerCase().includes(q);
+                      return matchRole && matchSearch;
+                    })
+                    .slice((userPage - 1) * 10, userPage * 10)
+                    .map((u) => {
                     const isSelf = user && String(user.id) === String(u.id);
                     return (
                       <tr key={u.id} className="hover:bg-[#FAFAFC] transition-colors">
@@ -1316,6 +1966,15 @@ export default function AdminDashboard({ onBackToShop }) {
                               >
                                 {u.isActive !== false ? 'Nonaktifkan' : 'Aktifkan'}
                               </button>
+                              {u.role !== 'admin' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteUser(u)}
+                                  className="text-[12px] font-medium text-[#D70015] hover:underline cursor-pointer"
+                                >
+                                  Hapus
+                                </button>
+                              )}
                             </div>
                           )}
                         </td>
@@ -1325,6 +1984,29 @@ export default function AdminDashboard({ onBackToShop }) {
                 </tbody>
               </table>
             </div>
+            {usersList.length > 10 && (
+              <div className="flex items-center justify-between pt-3 text-[12px] text-[#6E6E73]">
+                <span>Halaman {userPage}</span>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={userPage <= 1}
+                    onClick={() => setUserPage((p) => Math.max(1, p - 1))}
+                    className="h-[30px] px-3 rounded-[980px] bg-[#F5F5F7] disabled:opacity-40 text-[#1D1D1F] cursor-pointer"
+                  >
+                    Sebelumnya
+                  </button>
+                  <button
+                    type="button"
+                    disabled={userPage * 10 >= usersList.length}
+                    onClick={() => setUserPage((p) => p + 1)}
+                    className="h-[30px] px-3 rounded-[980px] bg-[#F5F5F7] disabled:opacity-40 text-[#1D1D1F] cursor-pointer"
+                  >
+                    Berikutnya
+                  </button>
+                </div>
+              </div>
+            )}
           </section>
         )}
 
@@ -1341,16 +2023,19 @@ export default function AdminDashboard({ onBackToShop }) {
                 </p>
               </div>
               {auditLogs.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuditLogs([]);
-                    localStorage.removeItem('techcare_audit_logs_v1');
-                  }}
-                  className="h-[34px] px-3.5 rounded-[980px] bg-[#F5F5F7] hover:bg-[#E8E8ED] text-[12px] font-medium text-[#1D1D1F] transition-colors cursor-pointer self-start sm:self-auto"
-                >
-                  Bersihkan Log
-                </button>
+                <div className="flex items-center gap-2 self-start sm:self-auto">
+                  <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-[#F5F5F7] text-[#6E6E73]">
+                    Append-Only (Terkunci)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleExportAuditCsv}
+                    className="inline-flex items-center gap-1.5 h-[34px] px-3.5 rounded-[980px] bg-[#0071E3] hover:bg-[#0077ED] text-[12px] font-medium text-white transition-colors cursor-pointer"
+                  >
+                    <Download size={13} />
+                    <span>Export CSV</span>
+                  </button>
+                </div>
               )}
             </div>
 
@@ -1359,21 +2044,458 @@ export default function AdminDashboard({ onBackToShop }) {
                 Belum ada aktivitas admin yang tercatat pada sesi ini.
               </div>
             ) : (
+              <>
               <div className="divide-y divide-[#E5E5EA]">
-                {auditLogs.map((log) => (
-                  <div key={log.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[13px]">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="w-2 h-2 rounded-full bg-[#0071E3] shrink-0" />
-                      <span className="font-semibold text-[#1D1D1F]">{log.aksi}</span>
-                      <span className="text-[#6E6E73] truncate">{log.target}</span>
-                    </div>
-                    <div className="text-[12px] text-[#86868B] tabular-nums shrink-0">
-                      {log.aktor} · {formatDate(log.waktu)}
-                    </div>
-                  </div>
-                ))}
+                {auditLogs.map((log) => {
+                  const dotColor =
+                    log.aksi === 'LOGIN_FAILED'
+                      ? 'bg-[#D70015]'
+                      : log.aksi === 'ADMIN_LOGIN' || log.aksi === 'USER_LOGIN'
+                      ? 'bg-[#1D7F3E]'
+                      : log.aksi === 'ADMIN_LOGOUT' || log.aksi === 'USER_LOGOUT'
+                      ? 'bg-[#86868B]'
+                      : 'bg-[#0071E3]';
+                  return (
+                    <button
+                      key={log.id}
+                      type="button"
+                      onClick={() => setDetailAuditModal(log)}
+                      className="w-full py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-[13px] text-left hover:bg-[#F5F5F7]/70 px-2 -mx-2 rounded-xl transition-colors cursor-pointer"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className={`w-2 h-2 rounded-full ${dotColor} shrink-0`} />
+                          <span className="font-semibold text-[#1D1D1F] shrink-0">{log.aksi}</span>
+                          <span className="text-[#6E6E73] truncate">{log.target}</span>
+                        </div>
+                        {(log.perangkat || log.lokasi) && (
+                          <p className="text-[11px] text-[#86868B] pl-4 truncate">
+                            {log.perangkat || 'Browser'}{log.lokasi ? ` · ${log.lokasi}` : ''}
+                          </p>
+                        )}
+                      </div>
+                      <div className="text-[12px] text-[#0071E3] font-medium tabular-nums shrink-0 pl-4 sm:pl-0">
+                        {log.aktor} · {formatDate(log.waktu)} ›
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
+              {filteredOrders.length > ORDERS_PER_PAGE && (
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-[#E5E5EA]">
+                  <span className="text-[12px] text-[#6E6E73] tabular-nums">
+                    Menampilkan {(ordersPage - 1) * ORDERS_PER_PAGE + 1}–
+                    {Math.min(ordersPage * ORDERS_PER_PAGE, filteredOrders.length)} dari {filteredOrders.length} pesanan
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={ordersPage <= 1}
+                      onClick={() => setOrdersPage((p) => Math.max(1, p - 1))}
+                      className="h-[34px] px-3.5 rounded-[980px] bg-[#F5F5F7] hover:bg-[#E8E8ED] disabled:opacity-40 text-[12px] font-medium text-[#1D1D1F] cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      Sebelumnya
+                    </button>
+                    <span className="text-[12px] font-medium text-[#1D1D1F] tabular-nums px-1.5">
+                      {ordersPage} / {totalOrderPages}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={ordersPage >= totalOrderPages}
+                      onClick={() => setOrdersPage((p) => Math.min(totalOrderPages, p + 1))}
+                      className="h-[34px] px-3.5 rounded-[980px] bg-[#F5F5F7] hover:bg-[#E8E8ED] disabled:opacity-40 text-[12px] font-medium text-[#1D1D1F] cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      Berikutnya
+                    </button>
+                  </div>
+                </div>
+              )}
+              </>
             )}
+          </section>
+        )}
+
+        {/* MODAL: DETAIL PESANAN */}
+        <AnimatePresence>
+          {detailOrderModal && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onClick={() => setDetailOrderModal(null)}
+                className="absolute inset-0 bg-black/35 backdrop-blur-md"
+              />
+              <motion.div
+                initial={{ opacity: 0, scale: 0.96 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.96 }}
+                className="relative bg-white rounded-[24px] max-w-lg w-full p-6 shadow-2xl z-10 space-y-4 max-h-[88vh] overflow-y-auto border border-black/5"
+              >
+                <div className="flex items-center justify-between border-b border-[#E5E5EA] pb-3">
+                  <div>
+                    <h3 className="text-[17px] font-semibold text-[#1D1D1F]">Detail Pesanan #{detailOrderModal.nomorPesanan}</h3>
+                    <p className="text-[12px] text-[#6E6E73]">{formatDate(detailOrderModal.tanggal)} · {detailOrderModal.status}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDetailOrderModal(null)}
+                    className="w-8 h-8 rounded-full bg-[#F5F5F7] text-[#6E6E73] hover:text-[#1D1D1F] flex items-center justify-center cursor-pointer"
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+                <div className="space-y-3 text-[13px]">
+                  <div className="p-3.5 rounded-2xl bg-[#F5F5F7] space-y-1">
+                    <p className="font-semibold text-[#1D1D1F]">{detailOrderModal.customer?.nama || '-'}</p>
+                    <p className="text-[#6E6E73]">{detailOrderModal.customer?.telepon || '-'} · {detailOrderModal.customer?.email || '-'}</p>
+                    <p className="text-[#424245]">{detailOrderModal.customer?.alamat || '-'}</p>
+                  </div>
+                  <div className="divide-y divide-[#E5E5EA]">
+                    {(detailOrderModal.items || []).map((item, idx) => (
+                      <div key={idx} className="py-2 flex items-center justify-between gap-2">
+                        <span className="text-[#1D1D1F] font-medium">{item.nama} ({item.jumlah || item.qty || 1}x)</span>
+                        <span className="tabular-nums font-semibold text-[#1D1D1F]">{formatIDR((item.harga || 0) * (item.jumlah || item.qty || 1))}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="p-3.5 rounded-2xl bg-[#F5F5F7] space-y-1.5 text-[12px]">
+                    <div className="flex justify-between"><span className="text-[#6E6E73]">Metode Bayar</span><span className="font-medium text-[#1D1D1F]">{detailOrderModal.metodeBayar || '-'}</span></div>
+                    <div className="flex justify-between"><span className="text-[#6E6E73]">Kurir &amp; Resi</span><span className="font-medium text-[#1D1D1F]">{detailOrderModal.kurir || '-'} {detailOrderModal.resi ? `(${detailOrderModal.resi})` : ''}</span></div>
+                    <div className="flex justify-between text-[14px] pt-1 border-t border-[#E5E5EA]"><span className="font-semibold text-[#1D1D1F]">Total</span><span className="font-bold text-[#1D1D1F] tabular-nums">{formatIDR(detailOrderModal.total || 0)}</span></div>
+                  </div>
+
+                  {detailOrderModal.paymentProofUrl && (
+                    <div className="p-3.5 rounded-2xl bg-[#F5F5F7] flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <img
+                          src={detailOrderModal.paymentProofUrl}
+                          alt="Bukti bayar"
+                          className="w-12 h-12 rounded-xl object-cover bg-white shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <p className="font-medium text-[#1D1D1F] text-[13px]">Bukti Pembayaran</p>
+                          <p className="text-[11px] text-[#6E6E73] truncate">
+                            {detailOrderModal.paymentNotes || 'Ketuk Lihat Bukti untuk memperbesar'}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewProofModal(detailOrderModal)}
+                        className="h-[34px] px-3.5 rounded-[980px] bg-white hover:bg-[#E8E8ED] text-[12px] font-medium text-[#1D1D1F] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                      >
+                        <Eye size={13} />
+                        <span>Lihat Bukti</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Admin Operational Actions (Mobile & Desktop Responsive) */}
+                  <div className="pt-2 border-t border-[#E5E5EA] grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2">
+                    {detailOrderModal.paymentStatus === 'awaiting_verification' && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const id = detailOrderModal.id;
+                            await handleVerifyPayment(id, 'approve');
+                            setDetailOrderModal(null);
+                          }}
+                          className="w-full sm:w-auto h-[40px] px-4 rounded-[980px] bg-[#0071E3] hover:bg-[#0077ED] text-white text-[13px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <CheckCircle2 size={15} />
+                          <span>Setujui Bayar</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const id = detailOrderModal.id;
+                            await handleVerifyPayment(id, 'reject');
+                            setDetailOrderModal(null);
+                          }}
+                          className="w-full sm:w-auto h-[40px] px-4 rounded-[980px] bg-[#D70015]/10 hover:bg-[#D70015] text-[#D70015] hover:text-white text-[13px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <XCircle size={15} />
+                          <span>Tolak Bukti</span>
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const ord = detailOrderModal;
+                        setDetailOrderModal(null);
+                        handleOpenTrackingModal(ord);
+                      }}
+                      className="w-full sm:w-auto h-[40px] px-4 rounded-[980px] bg-[#1D1D1F] hover:bg-[#333336] text-white text-[13px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Truck size={15} />
+                      <span>Update Status &amp; Resi</span>
+                    </button>
+                    {onViewOrder && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const num = detailOrderModal.nomorPesanan;
+                          setDetailOrderModal(null);
+                          onViewOrder(num);
+                        }}
+                        className="w-full sm:w-auto h-[40px] px-4 rounded-[980px] bg-[#F5F5F7] hover:bg-[#E8E8ED] text-[#1D1D1F] text-[13px] font-medium inline-flex items-center justify-center gap-1.5 sm:ml-auto transition-colors cursor-pointer"
+                      >
+                        <Eye size={15} />
+                        <span>Halaman Invoice</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </motion.div>
+            </div>
+          )}
+        </AnimatePresence>
+
+        {/* MODAL: DETAIL AUDIT LOG */}
+        <AnimatePresence>
+          {detailAuditModal && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onClick={() => setDetailAuditModal(null)}
+                className="absolute inset-0 bg-black/35 backdrop-blur-md"
+              />
+              <motion.div
+                initial={{ opacity: 0, scale: 0.96 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.96 }}
+                className="relative bg-white rounded-[24px] max-w-md w-full p-6 shadow-2xl z-10 space-y-4 border border-black/5"
+              >
+                <div className="flex items-center justify-between border-b border-[#E5E5EA] pb-3">
+                  <h3 className="text-[17px] font-semibold text-[#1D1D1F]">Detail Audit Log</h3>
+                  <button
+                    type="button"
+                    onClick={() => setDetailAuditModal(null)}
+                    className="w-8 h-8 rounded-full bg-[#F5F5F7] text-[#6E6E73] hover:text-[#1D1D1F] flex items-center justify-center cursor-pointer"
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+                <div className="p-4 rounded-2xl bg-[#F5F5F7] space-y-2 text-[13px]">
+                  <div><span className="text-[#6E6E73] block text-[11px]">Aksi</span><span className="font-semibold text-[#1D1D1F]">{detailAuditModal.aksi}</span></div>
+                  <div><span className="text-[#6E6E73] block text-[11px]">Target</span><span className="font-medium text-[#1D1D1F]">{detailAuditModal.target}</span></div>
+                  <div><span className="text-[#6E6E73] block text-[11px]">Aktor</span><span className="font-medium text-[#1D1D1F]">{detailAuditModal.aktor}</span></div>
+                  <div><span className="text-[#6E6E73] block text-[11px]">Peran</span><span className="font-medium text-[#1D1D1F]">{detailAuditModal.role || 'admin'}</span></div>
+                  <div><span className="text-[#6E6E73] block text-[11px]">Lokasi / Host</span><span className="font-medium text-[#1D1D1F]">{detailAuditModal.lokasi || '-'}</span></div>
+                  <div><span className="text-[#6E6E73] block text-[11px]">Perangkat &amp; Browser</span><span className="font-medium text-[#1D1D1F]">{detailAuditModal.perangkat || '-'}</span></div>
+                  <div><span className="text-[#6E6E73] block text-[11px]">Waktu</span><span className="font-medium text-[#1D1D1F] tabular-nums">{formatDate(detailAuditModal.waktu)}</span></div>
+                  <div><span className="text-[#6E6E73] block text-[11px]">ID Log</span><span className="font-mono text-[12px] text-[#6E6E73]">{detailAuditModal.id}</span></div>
+                </div>
+              </motion.div>
+            </div>
+          )}
+        </AnimatePresence>
+
+        {/* TAB 7: SERVICE BOOKINGS */}
+        {activeTab === 'services' && (
+          <section className="bg-white rounded-[22px] p-5 sm:p-7 shadow-[0_1px_3px_rgba(0,0,0,0.04)] ring-1 ring-black/[0.05] space-y-5">
+            <div className="pb-4 border-b border-[#E5E5EA] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-[19px] font-semibold tracking-[-0.015em] text-[#1D1D1F]">
+                  Tiket Booking Servis IT
+                </h2>
+                <p className="text-[13px] text-[#6E6E73] mt-0.5">
+                  Catat tiket walk-in/WhatsApp, cari tiket, dan ubah status pengerjaan Workshop Depok secara real-time.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAddServiceForm((v) => !v)}
+                className="px-4 py-2 rounded-full bg-[#0071E3] text-white text-[13px] font-medium hover:bg-[#0077ED] transition-colors inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+              >
+                <Plus size={15} />
+                <span>{showAddServiceForm ? 'Tutup Form' : 'Buat Tiket Servis'}</span>
+              </button>
+            </div>
+
+            {showAddServiceForm && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const res = await createServiceBookingApi(newServiceForm);
+                  if (!res.success) {
+                    showToast(res.error || 'Gagal membuat tiket servis.', 'error');
+                    return;
+                  }
+                  const refreshed = await fetchAdminBookingsApi();
+                  if (Array.isArray(refreshed)) {
+                    setServiceBookings(refreshed);
+                  } else if (Array.isArray(res.list)) {
+                    setServiceBookings(res.list);
+                  }
+                  recordAudit('Buat Tiket Servis', `${res.data?.ticket || 'Baru'} · ${newServiceForm.device}`);
+                  showToast(`Tiket servis ${res.data?.ticket || ''} berhasil dicatat.`);
+                  setNewServiceForm({
+                    name: '',
+                    phone: '',
+                    device: '',
+                    serviceType: SERVICE_TYPES[0],
+                    date: new Date().toISOString().slice(0, 10),
+                    slot: WORKSHOP_SLOTS[0],
+                    notes: ''
+                  });
+                  setShowAddServiceForm(false);
+                }}
+                className="bg-[#F5F5F7] rounded-[18px] p-4 sm:p-5 space-y-3 text-[13px]"
+              >
+                <p className="font-semibold text-[#1D1D1F]">Catat Tiket Servis Baru (Walk-in / WhatsApp)</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <input
+                    type="text"
+                    required
+                    placeholder="Nama Pelanggan"
+                    value={newServiceForm.name}
+                    onChange={(e) => setNewServiceForm((f) => ({ ...f, name: e.target.value }))}
+                    className="tc-input bg-white"
+                  />
+                  <input
+                    type="tel"
+                    required
+                    placeholder="No. WhatsApp / HP"
+                    value={newServiceForm.phone}
+                    onChange={(e) => setNewServiceForm((f) => ({ ...f, phone: e.target.value }))}
+                    className="tc-input bg-white"
+                  />
+                </div>
+                <input
+                  type="text"
+                  required
+                  placeholder="Perangkat (contoh: ThinkPad T14 Gen 2)"
+                  value={newServiceForm.device}
+                  onChange={(e) => setNewServiceForm((f) => ({ ...f, device: e.target.value }))}
+                  className="tc-input bg-white"
+                />
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <AppleSelect
+                    value={newServiceForm.serviceType}
+                    onChange={(val) => setNewServiceForm((f) => ({ ...f, serviceType: val }))}
+                    options={SERVICE_TYPES}
+                  />
+                  <input
+                    type="date"
+                    required
+                    value={newServiceForm.date}
+                    onChange={(e) => setNewServiceForm((f) => ({ ...f, date: e.target.value }))}
+                    className="tc-input bg-white"
+                  />
+                  <AppleSelect
+                    value={newServiceForm.slot}
+                    onChange={(val) => setNewServiceForm((f) => ({ ...f, slot: val }))}
+                    options={WORKSHOP_SLOTS.map((s) => ({ value: s, label: `${s} WIB` }))}
+                  />
+                </div>
+                <input
+                  type="text"
+                  placeholder="Keluhan / Catatan teknisi (opsional)"
+                  value={newServiceForm.notes}
+                  onChange={(e) => setNewServiceForm((f) => ({ ...f, notes: e.target.value }))}
+                  className="tc-input bg-white"
+                />
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowAddServiceForm(false)}
+                    className="px-4 py-2 rounded-full bg-white text-[#1D1D1F] text-[13px] font-medium hover:bg-[#E5E5EA] transition-colors cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-5 py-2 rounded-full bg-[#1D1D1F] text-white text-[13px] font-medium hover:bg-black transition-colors cursor-pointer"
+                  >
+                    Simpan Tiket
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-2 relative">
+                <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#86868B]" />
+                <input
+                  type="text"
+                  value={serviceSearch}
+                  onChange={(e) => setServiceSearch(e.target.value)}
+                  placeholder="Cari nomor tiket, nama, HP, atau perangkat..."
+                  className="w-full h-10 pl-9 pr-3.5 rounded-full bg-[#F5F5F7] text-[13px] text-[#1D1D1F] placeholder-[#86868B] outline-none focus:ring-2 focus:ring-[#0071E3]/25"
+                />
+              </div>
+              <AppleSelect
+                value={serviceStatusFilter}
+                onChange={setServiceStatusFilter}
+                options={[
+                  { value: 'all', label: 'Semua Status' },
+                  ...SERVICE_STATUSES.map((st) => ({ value: st, label: st }))
+                ]}
+              />
+            </div>
+
+            {(() => {
+              const q = serviceSearch.trim().toLowerCase();
+              const filteredServices = serviceBookings.filter((b) => {
+                const matchStatus = serviceStatusFilter === 'all' || b.status === serviceStatusFilter;
+                const matchQuery =
+                  !q ||
+                  [b.ticket, b.name, b.phone, b.device, b.serviceType, b.notes]
+                    .filter(Boolean)
+                    .some((val) => String(val).toLowerCase().includes(q));
+                return matchStatus && matchQuery;
+              });
+              if (filteredServices.length === 0) {
+                return (
+                  <p className="py-8 text-center text-[13px] text-[#6E6E73]">
+                    {serviceBookings.length === 0
+                      ? 'Belum ada tiket booking servis.'
+                      : 'Tidak ada tiket servis yang cocok dengan filter pencarian.'}
+                  </p>
+                );
+              }
+              return (
+                <div className="divide-y divide-[#E5E5EA]">
+                  {filteredServices.map((b) => (
+                    <div key={b.ticket} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="font-semibold text-[14px] text-[#1D1D1F]">
+                          {b.ticket} · {b.device}
+                        </p>
+                        <p className="text-[12px] text-[#6E6E73]">
+                          {b.name} ({b.phone}) · {b.serviceType} · {b.date} {b.slot} WIB
+                        </p>
+                        {b.notes && (
+                          <p className="text-[12px] text-[#424245]">
+                            Catatan: {b.notes}
+                          </p>
+                        )}
+                      </div>
+                      <div className="w-full sm:w-44 shrink-0">
+                        <AppleSelect
+                          value={b.status}
+                          onChange={async (val) => {
+                            const res = await updateBookingStatusApi(b.ticket, val);
+                            if (res.success) {
+                              setServiceBookings(res.list);
+                              recordAudit('Update Status Servis', `${b.ticket} -> ${val}`);
+                              showToast(`Status tiket ${b.ticket} diubah ke ${val}.`);
+                            }
+                          }}
+                          options={SERVICE_STATUSES}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
           </section>
         )}
 
@@ -1386,13 +2508,13 @@ export default function AdminDashboard({ onBackToShop }) {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 onClick={() => setPreviewProofModal(null)}
-                className="absolute inset-0 bg-[#1D2129]/70 backdrop-blur-xs"
+                className="absolute inset-0 bg-black/35 backdrop-blur-md"
               />
               <motion.div
                 initial={{ opacity: 0, scale: 0.95 }}
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.95 }}
-                className="relative bg-white rounded-[24px] max-w-md w-full p-6 shadow-tc-lift border border-[#E2E7EE] z-10 space-y-4"
+                className="relative bg-white rounded-[24px] max-w-md w-full p-6 shadow-tc-lift ring-1 ring-black/[0.06] z-10 space-y-4"
               >
                 <div className="flex items-center justify-between border-b border-[#ECEFF4] pb-3">
                   <h3 className="font-display text-lg font-bold text-[#1D2129]">
@@ -1406,7 +2528,7 @@ export default function AdminDashboard({ onBackToShop }) {
                     <X size={18} />
                   </button>
                 </div>
-                <div className="bg-[#F7F8FA] rounded-[20px] p-3 border border-[#E2E7EE] text-center">
+                <div className="bg-[#F7F8FA] rounded-[20px] p-3 ring-1 ring-black/[0.06] text-center">
                   <img
                     src={previewProofModal.paymentProofUrl}
                     alt="Bukti Pembayaran"
@@ -1466,13 +2588,13 @@ export default function AdminDashboard({ onBackToShop }) {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 onClick={() => setTrackingModalOrder(null)}
-                className="fixed inset-0 bg-[#1D2129]/60 backdrop-blur-xs"
+                className="fixed inset-0 bg-black/35 backdrop-blur-md"
               />
               <motion.div
                 initial={{ opacity: 0, scale: 0.95 }}
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.95 }}
-                className="relative bg-white rounded-[24px] max-w-md w-full p-6 shadow-tc-lift z-10 space-y-4 my-8 border border-[#E2E7EE]"
+                className="relative bg-white rounded-[24px] max-w-md w-full p-6 shadow-tc-lift z-10 space-y-4 my-8 ring-1 ring-black/[0.06]"
               >
                 <div className="flex items-center justify-between border-b border-[#ECEFF4] pb-3">
                   <div className="flex items-center gap-2">
@@ -1493,19 +2615,19 @@ export default function AdminDashboard({ onBackToShop }) {
                 <form onSubmit={handleSaveTracking} className="space-y-3.5 text-xs">
                   <div>
                     <label className="block font-semibold text-[#323846] mb-1">Tahap Status Pesanan</label>
-                    <select
+                    <AppleSelect
                       value={trackStatusKey}
-                      onChange={(e) => setTrackStatusKey(e.target.value)}
-                      className="tc-input"
-                    >
-                      <option value="pending">Menunggu Bayar</option>
-                      <option value="awaiting_verification">Menunggu Verifikasi Admin</option>
-                      <option value="paid">Dibayar (Lunas)</option>
-                      <option value="processing">Dikemas &amp; QC Teknisi (32 Titik)</option>
-                      <option value="shipped">Dikirim Kurir</option>
-                      <option value="completed">Selesai</option>
-                      <option value="cancelled">Dibatalkan (Kembalikan Stok)</option>
-                    </select>
+                      onChange={setTrackStatusKey}
+                      options={[
+                        { value: 'pending', label: 'Menunggu Bayar' },
+                        { value: 'awaiting_verification', label: 'Menunggu Verifikasi Admin' },
+                        { value: 'paid', label: 'Dibayar (Lunas)' },
+                        { value: 'processing', label: 'Dikemas & QC Teknisi (32 Titik)' },
+                        { value: 'shipped', label: 'Dikirim Kurir' },
+                        { value: 'completed', label: 'Selesai' },
+                        { value: 'cancelled', label: 'Dibatalkan (Kembalikan Stok)' },
+                      ]}
+                    />
                   </div>
 
                   <div>
@@ -1551,36 +2673,39 @@ export default function AdminDashboard({ onBackToShop }) {
             </div>
           )}
         </AnimatePresence>
+      </div>
+      )}
 
-        {/* MODAL: ADD PRODUCT */}
+        {/* FULL-PAGE VIEW: ADD PRODUCT */}
         <AnimatePresence>
           {showAddProductModal && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 overflow-y-auto">
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                onClick={() => setShowAddProductModal(false)}
-                className="fixed inset-0 bg-[#1D2129]/60 backdrop-blur-xs"
-              />
-              <motion.div
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                className="relative bg-white rounded-[24px] max-w-lg w-full p-6 shadow-tc-lift z-10 space-y-4 my-8 border border-[#E2E7EE]"
-              >
-                <div className="flex items-center justify-between border-b border-[#ECEFF4] pb-3">
-                  <h3 className="font-display text-lg font-bold text-[#1D2129]">
-                    Tambah Produk IT (&lt; 10 Juta)
-                  </h3>
-                  <button
-                    onClick={() => setShowAddProductModal(false)}
-                    aria-label="Tutup modal tambah produk"
-                    className="w-9 h-9 rounded-xl text-[#8692A3] hover:text-[#1D2129] hover:bg-[#ECEFF4] flex items-center justify-center"
-                  >
-                    <X size={18} />
-                  </button>
-                </div>
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 10 }}
+              className="bg-[#F5F5F7] min-h-screen"
+            >
+              <div className="sticky top-0 z-10 bg-white/90 backdrop-blur-md border-b border-[#E5E5EA] px-4 sm:px-6 h-14 flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => setShowAddProductModal(false)}
+                  className="inline-flex items-center gap-1.5 text-[14px] font-medium text-[#0071E3] hover:underline cursor-pointer"
+                >
+                  <ArrowLeft size={16} />
+                  <span>Kembali ke Inventaris</span>
+                </button>
+                <span className="text-[13px] font-semibold text-[#1D1D1F]">Tambah Produk Baru</span>
+              </div>
+              <div className="max-w-2xl mx-auto px-4 sm:px-6 py-6 sm:py-8 pb-20">
+                <div className="bg-white rounded-[24px] p-6 sm:p-8 shadow-[0_1px_4px_rgba(0,0,0,0.06)] ring-1 ring-black/[0.05] space-y-5">
+                  <div className="border-b border-[#ECEFF4] pb-3">
+                    <h3 className="font-display text-xl font-semibold text-[#1D1D1F]">
+                      Tambah Produk IT (&lt; 10 Juta)
+                    </h3>
+                    <p className="text-[12px] text-[#6E6E73] mt-0.5">
+                      Lengkapi spesifikasi, harga, stok, dan foto unit sebelum dipublikasikan ke katalog.
+                    </p>
+                  </div>
 
                 <form onSubmit={handleCreateProduct} className="space-y-3 text-xs">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1610,17 +2735,11 @@ export default function AdminDashboard({ onBackToShop }) {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block font-semibold text-[#323846] mb-1">Kategori</label>
-                      <select
+                      <AppleSelect
                         value={newProdCategory}
-                        onChange={(e) => setNewProdCategory(e.target.value)}
-                        className="tc-input"
-                      >
-                        {collections.map((c) => (
-                          <option key={c.id} value={c.nama}>
-                            {c.nama}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={setNewProdCategory}
+                        options={collections.map((c) => ({ value: c.nama, label: c.nama }))}
+                      />
                     </div>
                     <div>
                       <label className="block font-semibold text-[#323846] mb-1">Kondisi / Grade</label>
@@ -1681,17 +2800,11 @@ export default function AdminDashboard({ onBackToShop }) {
 
                   <div>
                     <label className="block font-semibold text-[#323846] mb-1">Pilih Foto Produk</label>
-                    <select
+                    <AppleSelect
                       value={newProdImagePreset}
-                      onChange={(e) => setNewProdImagePreset(e.target.value)}
-                      className="tc-input"
-                    >
-                      {IMAGE_PRESETS.map((img) => (
-                        <option key={img.value} value={img.value}>
-                          {img.label}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setNewProdImagePreset}
+                      options={IMAGE_PRESETS}
+                    />
                   </div>
 
                   <div>
@@ -1709,40 +2822,82 @@ export default function AdminDashboard({ onBackToShop }) {
                     {submittingProduct ? 'Menyimpan...' : 'Simpan ke Katalog'}
                   </button>
                 </form>
-              </motion.div>
-            </div>
+                </div>
+              </div>
+            </motion.div>
           )}
         </AnimatePresence>
 
-        {/* MODAL: EDIT PRODUCT */}
+        {/* FULL-PAGE VIEW: EDIT PRODUCT */}
         <AnimatePresence>
           {editingProduct && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 overflow-y-auto">
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                onClick={() => setEditingProduct(null)}
-                className="fixed inset-0 bg-[#1D2129]/60 backdrop-blur-xs"
-              />
-              <motion.div
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                className="relative bg-white rounded-[24px] max-w-lg w-full p-6 shadow-tc-lift z-10 space-y-4 my-8 border border-[#E2E7EE]"
-              >
-                <div className="flex items-center justify-between border-b border-[#ECEFF4] pb-3">
-                  <h3 className="font-display text-lg font-bold text-[#1D2129]">Edit Produk Lengkap</h3>
-                  <button
-                    onClick={() => setEditingProduct(null)}
-                    aria-label="Tutup modal edit produk"
-                    className="w-9 h-9 rounded-xl text-[#8692A3] hover:text-[#1D2129] hover:bg-[#ECEFF4] flex items-center justify-center"
-                  >
-                    <X size={18} />
-                  </button>
-                </div>
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 10 }}
+              className="bg-[#F5F5F7] min-h-screen"
+            >
+              <div className="sticky top-0 z-10 bg-white/90 backdrop-blur-md border-b border-[#E5E5EA] px-4 sm:px-6 h-14 flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => setEditingProduct(null)}
+                  className="inline-flex items-center gap-1.5 text-[14px] font-medium text-[#0071E3] hover:underline cursor-pointer"
+                >
+                  <ArrowLeft size={16} />
+                  <span>Kembali ke Inventaris</span>
+                </button>
+                <span className="text-[13px] font-semibold text-[#1D1D1F]">Edit Produk</span>
+              </div>
+              <div className="max-w-2xl mx-auto px-4 sm:px-6 py-6 sm:py-8 pb-20">
+                <div className="bg-white rounded-[24px] p-6 sm:p-8 shadow-[0_1px_4px_rgba(0,0,0,0.06)] ring-1 ring-black/[0.05] space-y-5">
+                  <div className="border-b border-[#ECEFF4] pb-3">
+                    <h3 className="font-display text-xl font-semibold text-[#1D1D1F]">Edit Produk Lengkap</h3>
+                    <p className="text-[12px] text-[#6E6E73] mt-0.5">
+                      Perubahan langsung tersinkronisasi ke katalog &amp; database MySQL.
+                    </p>
+                  </div>
 
                 <form onSubmit={handleSaveEdit} className="space-y-3 text-xs">
+                  <div>
+                    <label className="block font-semibold text-[#323846] mb-1">Ganti Gambar Produk</label>
+                    <div className="flex items-center gap-3">
+                      {editImage && (
+                        <img src={editImage} alt={editName} className="w-14 h-14 rounded-2xl object-contain bg-[#F5F5F7] p-1.5 shrink-0 border border-black/5" />
+                      )}
+                      <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#F2F2F7] hover:bg-[#E5E5EA] text-[13px] font-medium text-[#1D1D1F] cursor-pointer transition-colors">
+                        <span>Ganti Foto</span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (!f) return;
+                            const r = new FileReader();
+                            r.onloadend = () => {
+                              const img = new Image();
+                              img.onload = () => {
+                                const maxW = 720;
+                                const scale = img.width > maxW ? maxW / img.width : 1;
+                                const c = document.createElement('canvas');
+                                c.width = Math.round(img.width * scale);
+                                c.height = Math.round(img.height * scale);
+                                const ctx = c.getContext('2d');
+                                if (ctx) {
+                                  ctx.drawImage(img, 0, 0, c.width, c.height);
+                                  setEditImage(c.toDataURL('image/jpeg', 0.78));
+                                } else {
+                                  setEditImage(r.result);
+                                }
+                              };
+                              img.src = r.result;
+                            };
+                            r.readAsDataURL(f);
+                          }}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+                  </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block font-semibold text-[#323846] mb-1">Nama Produk</label>
@@ -1768,17 +2923,11 @@ export default function AdminDashboard({ onBackToShop }) {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block font-semibold text-[#323846] mb-1">Kategori</label>
-                      <select
+                      <AppleSelect
                         value={editCategory}
-                        onChange={(e) => setEditCategory(e.target.value)}
-                        className="tc-input"
-                      >
-                        {collections.map((c) => (
-                          <option key={c.id} value={c.nama}>
-                            {c.nama}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={setEditCategory}
+                        options={collections.map((c) => ({ value: c.nama, label: c.nama }))}
+                      />
                     </div>
                     <div>
                       <label className="block font-semibold text-[#323846] mb-1">Kondisi</label>
@@ -1791,8 +2940,8 @@ export default function AdminDashboard({ onBackToShop }) {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2.5">
-                    <div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    <div className="col-span-2 sm:col-span-1">
                       <label className="block font-semibold text-[#323846] mb-1">Harga (Rp)</label>
                       <input
                         type="number"
@@ -1840,8 +2989,9 @@ export default function AdminDashboard({ onBackToShop }) {
                     <span>{submittingEdit ? 'Menyimpan...' : 'Simpan Perubahan'}</span>
                   </button>
                 </form>
-              </motion.div>
-            </div>
+                </div>
+              </div>
+            </motion.div>
           )}
         </AnimatePresence>
 
@@ -1854,13 +3004,13 @@ export default function AdminDashboard({ onBackToShop }) {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 onClick={() => setShowCategoryModal(false)}
-                className="absolute inset-0 bg-[#1D2129]/60 backdrop-blur-xs"
+                className="absolute inset-0 bg-black/35 backdrop-blur-md"
               />
               <motion.div
                 initial={{ opacity: 0, scale: 0.95 }}
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.95 }}
-                className="relative bg-white rounded-[24px] max-w-md w-full p-6 shadow-tc-lift z-10 space-y-4 border border-[#E2E7EE]"
+                className="relative bg-white rounded-[24px] max-w-md w-full p-6 shadow-tc-lift z-10 space-y-4 ring-1 ring-black/[0.06]"
               >
                 <div className="flex items-center justify-between border-b border-[#ECEFF4] pb-3">
                   <h3 className="font-display text-lg font-bold text-[#1D2129]">
@@ -1899,17 +3049,15 @@ export default function AdminDashboard({ onBackToShop }) {
                   </div>
                   <div>
                     <label className="block font-semibold text-[#323846] mb-1">Foto Kategori</label>
-                    <select
+                    <AppleSelect
                       value={catImage}
-                      onChange={(e) => setCatImage(e.target.value)}
-                      className="tc-input"
-                    >
-                      {IMAGE_PRESETS.map((img) => (
-                        <option key={img.value} value={img.value}>
-                          {img.label}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setCatImage}
+                      options={
+                        catImage && !IMAGE_PRESETS.some((p) => p.value === catImage)
+                          ? [{ value: catImage, label: 'Foto Kategori Saat Ini' }, ...IMAGE_PRESETS]
+                          : IMAGE_PRESETS
+                      }
+                    />
                   </div>
                   <button type="submit" disabled={submittingCat} className="tc-btn-primary w-full">
                     {submittingCat ? 'Menyimpan...' : 'Simpan Kategori'}
@@ -1929,13 +3077,13 @@ export default function AdminDashboard({ onBackToShop }) {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 onClick={() => setShowAddDiscountModal(false)}
-                className="absolute inset-0 bg-[#1D2129]/60 backdrop-blur-xs"
+                className="absolute inset-0 bg-black/35 backdrop-blur-md"
               />
               <motion.div
                 initial={{ opacity: 0, scale: 0.95 }}
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.95 }}
-                className="relative bg-white rounded-[24px] max-w-md w-full p-6 shadow-tc-lift z-10 space-y-4 border border-[#E2E7EE]"
+                className="relative bg-white rounded-[24px] max-w-md w-full p-6 shadow-tc-lift z-10 space-y-4 ring-1 ring-black/[0.06]"
               >
                 <div className="flex items-center justify-between border-b border-[#ECEFF4] pb-3">
                   <h3 className="font-display text-lg font-bold text-[#1D2129]">Buat Kupon Promo</h3>
@@ -1964,14 +3112,14 @@ export default function AdminDashboard({ onBackToShop }) {
                     className="tc-input"
                   />
                   <div className="grid grid-cols-2 gap-3">
-                    <select
+                    <AppleSelect
                       value={tipeDiskon}
-                      onChange={(e) => setTipeDiskon(e.target.value)}
-                      className="tc-input"
-                    >
-                      <option value="persen">Persen (%)</option>
-                      <option value="nominal">Nominal (Rp)</option>
-                    </select>
+                      onChange={setTipeDiskon}
+                      options={[
+                        { value: 'persen', label: 'Persen (%)' },
+                        { value: 'nominal', label: 'Nominal (Rp)' },
+                      ]}
+                    />
                     <input
                       type="number"
                       required
@@ -2018,13 +3166,13 @@ export default function AdminDashboard({ onBackToShop }) {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 onClick={() => setShowAddUserModal(false)}
-                className="absolute inset-0 bg-[#1D2129]/60 backdrop-blur-xs"
+                className="absolute inset-0 bg-black/35 backdrop-blur-md"
               />
               <motion.div
                 initial={{ opacity: 0, scale: 0.95 }}
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.95 }}
-                className="relative bg-white rounded-[24px] max-w-md w-full p-6 shadow-tc-lift z-10 space-y-4 border border-[#E2E7EE]"
+                className="relative bg-white rounded-[24px] max-w-md w-full p-6 shadow-tc-lift z-10 space-y-4 ring-1 ring-black/[0.06]"
               >
                 <div className="flex items-center justify-between border-b border-[#ECEFF4] pb-3">
                   <h3 className="font-display text-lg font-bold text-[#1D2129]">Tambah Pengguna Baru</h3>
@@ -2075,14 +3223,14 @@ export default function AdminDashboard({ onBackToShop }) {
                       onChange={(e) => setNewUserPhone(e.target.value)}
                       className="tc-input"
                     />
-                    <select
+                    <AppleSelect
                       value={newUserRole}
-                      onChange={(e) => setNewUserRole(e.target.value)}
-                      className="tc-input"
-                    >
-                      <option value="buyer">Role: Buyer</option>
-                      <option value="admin">Role: Admin</option>
-                    </select>
+                      onChange={setNewUserRole}
+                      options={[
+                        { value: 'buyer', label: 'Role: Buyer' },
+                        { value: 'admin', label: 'Role: Admin' },
+                      ]}
+                    />
                   </div>
                   <button type="submit" className="tc-btn-primary w-full">
                     Simpan Pengguna
@@ -2092,7 +3240,6 @@ export default function AdminDashboard({ onBackToShop }) {
             </div>
           )}
         </AnimatePresence>
-      </div>
     </div>
   );
 }

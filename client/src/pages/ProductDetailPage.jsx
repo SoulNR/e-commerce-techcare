@@ -15,7 +15,7 @@ import {
   Cpu,
   HardDrive,
   Layers,
-  Scale
+  Package
 } from 'lucide-react';
 import { formatIDR, formatWeight } from '../utils/format';
 import { mockProducts } from '../data/mock';
@@ -230,6 +230,10 @@ export default function ProductDetailPage({ product, onBack, onDirectCheckout, o
                   </p>
                   <p className="text-[13px] text-[#6E6E73]">
                     {product.qcSummary || 'Lulus 32 Titik QC Teknisi · Siap Pakai'}
+                    {' · '}
+                    <a href="/qc/TC-QC-X1C9-001" className="text-[#0071E3] font-medium hover:underline">
+                      Lihat Sertifikat QC
+                    </a>
                   </p>
                 </div>
               </div>
@@ -276,7 +280,7 @@ export default function ProductDetailPage({ product, onBack, onDirectCheckout, o
                   </strong>
                 </span>
                 <span className="inline-flex items-center gap-1">
-                  <Scale size={13} />
+                  <Package size={13} />
                   <span>{formatWeight(product.beratGram || 1000)}</span>
                 </span>
               </div>

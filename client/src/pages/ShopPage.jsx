@@ -9,9 +9,11 @@ import {
   X
 } from 'lucide-react';
 import { getProducts, getCollections, getDiscounts } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import { useWishlist } from '../context/WishlistContext';
 import { useCart } from '../context/CartContext';
 import { formatIDR } from '../utils/format';
+import { triggerHaptic } from '../utils/haptics';
 import ProductCard from '../components/ProductCard';
 import ProductCardSkeleton from '../components/ProductCardSkeleton';
 import FilterSheet from '../components/FilterSheet';
@@ -30,6 +32,7 @@ export default function ShopPage({
   onSelectCategory,
   initialSearch = ''
 }) {
+  const { user } = useAuth();
   const { isWishlisted } = useWishlist();
   const { addToCart } = useCart();
 
@@ -118,6 +121,34 @@ export default function ShopPage({
   };
 
   const filteredProducts = useMemo(() => {
+    const isPersonalizedEnabled = (() => {
+      if (!user?.id) return false;
+      try {
+        return localStorage.getItem(`techcare_privacy_personalized_${user.id}`) !== 'false';
+      } catch {
+        return true;
+      }
+    })();
+
+    const preferredBrands = new Set();
+    const preferredCats = new Set();
+    if (isPersonalizedEnabled) {
+      products.forEach((p) => {
+        if (isWishlisted(p.id)) {
+          if (p.brand) preferredBrands.add(p.brand.toLowerCase());
+          if (p.koleksiSlug) preferredCats.add(p.koleksiSlug);
+        }
+      });
+    }
+
+    const getPersonalScore = (item) => {
+      if (!isPersonalizedEnabled) return 0;
+      let score = 0;
+      if (item.brand && preferredBrands.has(item.brand.toLowerCase())) score += 2;
+      if (item.koleksiSlug && preferredCats.has(item.koleksiSlug)) score += 1;
+      return score;
+    };
+
     return products
       .filter((item) => {
         const matchesCategory = !selectedCategory || item.koleksiSlug === selectedCategory;
@@ -151,9 +182,11 @@ export default function ShopPage({
         if (sortBy === 'price_desc') return b.harga - a.harga;
         if (sortBy === 'newest')
           return String(b.id).localeCompare(String(a.id), undefined, { numeric: true });
+        const personalDiff = getPersonalScore(b) - getPersonalScore(a);
+        if (personalDiff !== 0) return personalDiff;
         return (b.isBestseller ? 1 : 0) - (a.isBestseller ? 1 : 0);
       });
-  }, [products, selectedCategory, selectedBrand, search, sortBy, priceRange, onlyFavorites, isWishlisted]);
+  }, [products, selectedCategory, selectedBrand, search, sortBy, priceRange, onlyFavorites, isWishlisted, user]);
 
   const displayedProducts = filteredProducts.slice(0, visibleCount);
   const hasMore = visibleCount < filteredProducts.length;
@@ -169,6 +202,7 @@ export default function ShopPage({
 
   const handleCopyPromo = () => {
     if (!currentPromo) return;
+    triggerHaptic('tap');
     navigator.clipboard?.writeText(currentPromo.kode);
     setCopiedKode(currentPromo.kode);
     setTimeout(() => {
@@ -211,7 +245,7 @@ export default function ShopPage({
                   Pakai kode <strong>{currentPromo.kode}</strong>,{' '}
                   <span className="text-[#D70015] font-medium">
                     hemat{' '}
-                    {currentPromo.tipe === 'persen'
+                    {currentPromo.tipe === 'persen' || currentPromo.tipe === 'percent'
                       ? `${currentPromo.nilai}%`
                       : formatIDR(currentPromo.nilai)}
                   </span>
@@ -226,16 +260,13 @@ export default function ShopPage({
       <div className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-5 sm:pt-14 space-y-5 sm:space-y-9">
         {/* 2. Iconic Apple Store Editorial Header + Compact Right Search/Filter */}
         <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 sm:gap-5">
-          <div className="max-w-2xl space-y-1">
+          <div className="max-w-2xl">
             <h1 className="text-[28px] sm:text-[44px] font-semibold tracking-[-0.03em] leading-[1.08] text-[#1D1D1F]">
               Katalog.{' '}
               <span className="text-[#6E6E73]">
                 Perangkat pilihan, siap kerja.
               </span>
             </h1>
-            <p className="text-[13px] sm:text-[14px] text-[#6E6E73] tabular-nums">
-              {filteredProducts.length} unit tersedia · Lulus 32 titik QC
-            </p>
           </div>
 
           <div className="flex items-center gap-2.5 w-full lg:w-auto">
@@ -386,9 +417,9 @@ export default function ShopPage({
           </div>
         )}
 
-        {/* Product Grid View */}
+        {/* Product Grid View (2-column Apple Store mobile grid, 3-column desktop) */}
         {!loading && !error && displayedProducts.length > 0 && viewMode === 'img' && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-5">
             {displayedProducts.map((product) => (
               <ProductCard key={product.id} product={product} onSelect={onSelectProduct} />
             ))}

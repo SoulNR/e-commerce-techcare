@@ -25,8 +25,10 @@ export default function ProductCard({ product, onSelect }) {
   const lowStock = !outOfStock && stockNum <= 3;
 
   const images =
-    product.gambar && product.gambar.length > 0
+    Array.isArray(product.gambar) && product.gambar.length > 0
       ? product.gambar
+      : typeof product.gambar === 'string' && product.gambar
+      ? [product.gambar]
       : ['/assets/products/thinkpad-x1-carbon-front.png'];
 
   const handleAdd = (e) => {
@@ -45,92 +47,66 @@ export default function ProductCard({ product, onSelect }) {
   return (
     <article
       onClick={() => onSelect(product)}
-      className="relative bg-[#F5F5F7] rounded-[24px] sm:rounded-[28px] p-4 sm:p-6 flex flex-col justify-between group cursor-pointer h-full transition-colors duration-300"
+      className="relative bg-[#F5F5F7] rounded-[20px] sm:rounded-[26px] p-3.5 sm:p-6 flex flex-col justify-between group cursor-pointer h-full transition-colors duration-300"
     >
       {/* Heart Icon in Top-Right Corner (>= 44x44px Apple HIG tap target) */}
       <button
         type="button"
         onClick={handleToggleHeart}
         aria-label={wishlisted ? 'Hapus dari favorit' : 'Simpan ke favorit'}
-        className="absolute top-2 right-2 sm:top-2.5 sm:right-2.5 z-10 w-11 h-11 flex items-center justify-center text-[#6E6E73] hover:text-[#1D1D1F] transition-colors cursor-pointer"
+        className="absolute top-1.5 right-1.5 sm:top-2.5 sm:right-2.5 z-10 w-10 h-10 sm:w-11 sm:h-11 flex items-center justify-center text-[#6E6E73] hover:text-[#1D1D1F] transition-colors cursor-pointer"
       >
         <Heart
-          size={18}
+          size={16}
           strokeWidth={1.7}
           className={wishlisted ? 'fill-[#FF3B30] text-[#FF3B30]' : ''}
         />
       </button>
 
-      {/* Uniform-Height Transparent PNG Product Stage */}
-      <div className="h-36 sm:h-52 w-full flex items-center justify-center px-2 pt-1 pb-2 sm:pt-2 sm:pb-4 overflow-hidden">
+      {/* Uniform-Height Transparent PNG Product Stage (clear of top-right Heart icon) */}
+      <div className="h-32 sm:h-48 w-full flex items-center justify-center px-2 pt-7 pb-2 sm:px-3 sm:pt-8 sm:pb-4 overflow-hidden">
         <img
           src={images[0]}
           alt={product.nama}
           width={480}
           height={360}
           loading="lazy"
-          className="max-h-full max-w-[86%] sm:max-w-[88%] object-contain select-none transition-transform duration-300 group-hover:scale-[1.04]"
+          className="max-h-full max-w-[86%] object-contain select-none transition-transform duration-300 group-hover:scale-[1.04]"
         />
       </div>
 
-      {/* Clean Minimal Info */}
-      <div className="flex-1 flex flex-col justify-between gap-3 sm:gap-4 pt-1.5 sm:pt-2">
-        <div className="space-y-1 sm:space-y-1.5">
-          {/* Finish / Color preview dots (Apple Store concept) */}
+      {/* Ultra-Clean Apple Store Card Info: Finish dots + Title + Price & Buy Pill */}
+      <div className="flex-1 flex flex-col justify-between gap-2.5 sm:gap-3.5 pt-1">
+        <div className="space-y-1">
           {product.varianWarna && product.varianWarna.length > 0 && (
-            <div className="flex items-center gap-1.5 pb-0.5" aria-label="Pilihan warna">
+            <div className="flex items-center gap-1 pb-0.5" aria-label="Pilihan warna">
               {product.varianWarna.slice(0, 4).map((v) => (
                 <span
                   key={v.nama}
                   title={v.nama}
-                  className="w-2.5 h-2.5 rounded-full border border-black/15"
+                  className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full border border-black/15"
                   style={{ backgroundColor: v.hex }}
                 />
               ))}
             </div>
           )}
 
-          {/* Small savings / soft amber low-stock (<= 3 only) */}
-          {(product.diskonPersen > 0 || lowStock || outOfStock) && (
-            <div className="flex items-center gap-2.5 text-[12px] font-medium min-h-[18px]">
-              {!outOfStock && product.diskonPersen > 0 && (
-                <span className="text-[#D70015]">Hemat {product.diskonPersen}%</span>
-              )}
-              {outOfStock ? (
-                <span className="text-[#6E6E73]">Stok habis</span>
-              ) : lowStock ? (
-                <span className="text-[#B64400]">Sisa {stockNum}</span>
-              ) : null}
-            </div>
-          )}
-
-          <h3 className="text-[17px] font-semibold tracking-[-0.015em] text-[#1D1D1F] leading-[1.25] line-clamp-2 sm:min-h-[2.5em]">
+          <h3 className="text-[14px] sm:text-[17px] font-semibold tracking-[-0.015em] text-[#1D1D1F] leading-[1.25] line-clamp-2">
             {product.nama}
           </h3>
-
-          <p className="text-[13px] text-[#6E6E73] line-clamp-1">
-            {product.specRangeLabel || product.tagline}
-          </p>
         </div>
 
-        {/* Price Row + Blue Pill "Beli" */}
-        <div className="flex items-end justify-between gap-3 pt-1">
-          <div className="flex items-baseline gap-2 flex-wrap min-w-0">
-            <span className="text-[16px] font-semibold text-[#1D1D1F] tabular-nums">
-              {formatIDR(product.harga)}
-            </span>
-            {product.hargaCoret && (
-              <span className="text-[12px] text-[#6E6E73] line-through tabular-nums">
-                {formatIDR(product.hargaCoret)}
-              </span>
-            )}
-          </div>
+        {/* Price + Blue Pill "Beli" */}
+        <div className="flex items-center justify-between gap-2 pt-0.5">
+          <span className="text-[13px] sm:text-[16px] font-medium sm:font-semibold text-[#1D1D1F] tabular-nums truncate">
+            {formatIDR(product.harga)}
+          </span>
 
           <button
             type="button"
             onClick={handleAdd}
             disabled={outOfStock}
-            className={`shrink-0 min-h-[40px] px-4 rounded-[980px] text-[13px] font-normal inline-flex items-center justify-center gap-1 transition-colors duration-300 cursor-pointer ${
+            className={`shrink-0 h-[30px] sm:h-[36px] px-3 sm:px-4 rounded-[980px] text-[12px] sm:text-[13px] font-normal inline-flex items-center justify-center gap-1 transition-colors duration-300 cursor-pointer ${
               outOfStock
                 ? 'bg-[#E5E5EA] text-[#6E6E73] cursor-not-allowed'
                 : isAdded
@@ -141,7 +117,7 @@ export default function ProductCard({ product, onSelect }) {
           >
             {isAdded ? (
               <>
-                <Check size={13} strokeWidth={2.2} />
+                <Check size={12} strokeWidth={2.2} />
                 <span>Masuk</span>
               </>
             ) : (

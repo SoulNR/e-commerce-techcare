@@ -54,7 +54,7 @@ export default function CartDrawer({ onCheckout, onContinueShopping }) {
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
             onClick={() => setIsCartOpen(false)}
-            className="absolute inset-0 bg-[#1D2129]/45 backdrop-blur-xs"
+            className="absolute inset-0 bg-black/35 backdrop-blur-md"
           />
 
           <div className="fixed inset-0 pointer-events-none flex sm:justify-end justify-center sm:items-stretch items-end">
@@ -94,11 +94,15 @@ export default function CartDrawer({ onCheckout, onContinueShopping }) {
                 </button>
               </div>
 
-              {/* Free Shipping Progress Strip */}
+              {/* Free Shipping Strip */}
               {items.length > 0 && (
-                <div className="px-6 py-3.5 bg-[#F5F5F7] space-y-2">
+                <div className="px-6 py-3 bg-[#F5F5F7] space-y-2">
                   <div className="flex items-center gap-2 text-[12px] text-[#1D1D1F]">
-                    <Truck size={15} strokeWidth={1.7} className="text-[#0071E3] shrink-0" />
+                    <Truck
+                      size={15}
+                      strokeWidth={1.7}
+                      className={remainingForFree === 0 ? 'text-[#1D7F3E] shrink-0' : 'text-[#0071E3] shrink-0'}
+                    />
                     {remainingForFree === 0 ? (
                       <span className="text-[#1D7F3E] font-medium">
                         Gratis ongkir Jabodetabek aktif.
@@ -109,14 +113,14 @@ export default function CartDrawer({ onCheckout, onContinueShopping }) {
                       </span>
                     )}
                   </div>
-                  <div className="h-[4px] w-full bg-[#E5E5EA] rounded-full overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-all duration-300 ${
-                        remainingForFree === 0 ? 'bg-[#1D7F3E]' : 'bg-[#0071E3]'
-                      }`}
-                      style={{ width: `${freeShippingProgress}%` }}
-                    />
-                  </div>
+                  {remainingForFree > 0 && (
+                    <div className="h-[3px] w-full bg-[#E5E5EA] rounded-full overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-[#0071E3] transition-all duration-300"
+                        style={{ width: `${freeShippingProgress}%` }}
+                      />
+                    </div>
+                  )}
                 </div>
               )}
 

@@ -33,3 +33,12 @@ client/dist/
 Thumbs.db
 .vscode/
 .idea/
+
+private/
+techcare-video/
+audit-screenshots/
+referensi/
+client/dist-opsi-b/
+lighthouse-mobile.json
+*.mp4
+*.zip

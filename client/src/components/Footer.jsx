@@ -40,6 +40,7 @@ export default function Footer({ onNavigate, onSelectCollection }) {
       id: 'layanan',
       title: 'Layanan',
       links: [
+        { label: 'Booking Servis IT', action: () => onNavigate('service') },
         { label: 'Standar 32 Titik QC', action: () => onNavigate('learn') },
         { label: 'Jasa Repaste & Cleaning', action: () => onNavigate('about') },
         { label: 'Gratis Pasang Upgrade', action: () => onNavigate('about') },
@@ -62,14 +63,14 @@ export default function Footer({ onNavigate, onSelectCollection }) {
         { label: 'Workshop Depok (Sukmajaya)', href: 'https://maps.app.goo.gl/Yk2RrFqFscs4kRLB6' },
         { label: 'Jl. Keramat Benda XII, Bakti Jaya', href: 'https://maps.app.goo.gl/Yk2RrFqFscs4kRLB6' },
         { label: '+62 858-9067-3568', href: 'https://wa.me/6285890673568' },
-        { label: 'care@techcare.id', action: () => onNavigate('about') }
+        { label: 'techcare.store.id@gmail.com', href: 'mailto:techcare.store.id@gmail.com' }
       ]
     }
   ];
 
   return (
     <footer className="bg-[#F5F5F7] border-t border-[#D2D2D7] text-[#6E6E73] text-[12px] leading-relaxed pt-10 pb-24 md:pb-12">
-      <div className="max-w-[1024px] mx-auto px-4 sm:px-6">
+      <div className="max-w-[1200px] mx-auto px-4 sm:px-6">
         <div className="pb-6 border-b border-[#D2D2D7] space-y-2">
           <p>
             1. Seluruh unit laptop, monitor, dan komponen melalui 32 titik pengecekan fisik, layar, baterai, suhu, dan stabilitas MemTest86/CrystalDiskInfo sebelum dijual.

@@ -12,13 +12,15 @@ export function formatDate(dateString) {
   if (!dateString) return '-';
   const date = new Date(dateString);
   if (Number.isNaN(date.getTime())) return '-';
-  return new Intl.DateTimeFormat('id-ID', {
+  const formatted = new Intl.DateTimeFormat('id-ID', {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
     hour: '2-digit',
-    minute: '2-digit'
+    minute: '2-digit',
+    timeZone: 'Asia/Jakarta'
   }).format(date);
+  return `${formatted} WIB`;
 }
 
 export function formatWeight(grams) {
@@ -27,6 +29,37 @@ export function formatWeight(grams) {
     return `${(g / 1000).toFixed(g % 1000 === 0 ? 0 : 1)} kg`;
   }
   return `${g} gram`;
+}
+
+export function hasPaymentProof(order) {
+  return order?.statusKey === 'awaiting_verification' || Boolean(order?.paymentProofUrl);
+}
+
+export function getPaymentDeadline(createdAt) {
+  const baseMs = createdAt ? new Date(createdAt).getTime() : Date.now();
+  const validMs = Number.isNaN(baseMs) ? Date.now() : baseMs;
+  return new Date(validMs + 24 * 60 * 60 * 1000).toISOString();
+}
+
+export function calculateOrderTotals({ subtotal = 0, discount = 0, shippingCost = 0, uniqueCode = 0 }) {
+  const cleanSub = Math.max(0, Math.round(Number(subtotal) || 0));
+  const cleanDisc = Math.max(0, Math.round(Number(discount) || 0));
+  const cleanShip = Math.max(0, Math.round(Number(shippingCost) || 0));
+  const cleanUnique = Math.max(0, Math.round(Number(uniqueCode) || 0));
+  return Math.max(0, cleanSub - cleanDisc + cleanShip + cleanUnique);
+}
+
+export function getWarrantyDeadline(createdAt, days = 90) {
+  const baseMs = createdAt ? new Date(createdAt).getTime() : Date.now();
+  const validMs = Number.isNaN(baseMs) ? Date.now() : baseMs;
+  return new Date(validMs + days * 24 * 60 * 60 * 1000).toISOString();
+}
+
+export function maskPhone(phone) {
+  const s = String(phone || '').trim();
+  if (!s) return '-';
+  if (s.length <= 6) return '***';
+  return `${s.slice(0, 4)}****${s.slice(-3)}`;
 }
 
 export function getRemainingTime(deadlineIso) {

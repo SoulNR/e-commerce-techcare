@@ -67,6 +67,7 @@ export default defineConfig({
           'vendor-react': ['react', 'react-dom'],
           'vendor-motion': ['framer-motion'],
           'vendor-icons': ['lucide-react'],
+          'vendor-firebase': ['firebase/app', 'firebase/auth'],
           'vendor-3d': ['three', 'lenis']
         }
       }
@@ -75,6 +76,20 @@ export default defineConfig({
   server: {
     host: true,
     port: 5173,
+    proxy: {
+      '/api': {
+        target: 'http://localhost:4000',
+        changeOrigin: true
+      },
+      '/uploads': {
+        target: 'http://localhost:4000',
+        changeOrigin: true
+      }
+    }
+  },
+  preview: {
+    host: true,
+    port: 4173,
     proxy: {
       '/api': {
         target: 'http://localhost:4000',

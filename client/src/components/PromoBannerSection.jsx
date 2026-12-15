@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Copy, Check, ArrowUpRight } from 'lucide-react';
 import { formatIDR } from '../utils/format';
+import { triggerHaptic } from '../utils/haptics';
 import Reveal from './Reveal';
 
 export default function PromoBannerSection({ discounts = [], onExploreShop }) {
@@ -10,6 +11,7 @@ export default function PromoBannerSection({ discounts = [], onExploreShop }) {
   if (activeDiscounts.length === 0) return null;
 
   const handleCopy = (kode) => {
+    triggerHaptic('tap');
     navigator.clipboard.writeText(kode);
     setCopiedCode(kode);
     setTimeout(() => setCopiedCode(''), 2000);
@@ -43,8 +45,8 @@ export default function PromoBannerSection({ discounts = [], onExploreShop }) {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
           {activeDiscounts.map((d, idx) => {
             const isCopied = copiedCode === d.kode;
-            const bigValue =
-              d.tipe === 'persen' ? `${d.nilai}%` : formatIDR(d.nilai).replace(',00', '');
+            const isPercent = d.tipe === 'persen' || d.tipe === 'percent';
+            const bigValue = isPercent ? `${d.nilai}%` : formatIDR(d.nilai).replace(',00', '');
 
             return (
               <Reveal key={d.id} delay={idx * 0.05}>
@@ -56,7 +58,7 @@ export default function PromoBannerSection({ discounts = [], onExploreShop }) {
                     </div>
 
                     <p className="font-display text-3xl sm:text-4xl font-semibold tracking-[-0.04em] text-[#1D2129] leading-none tabular-nums">
-                      {d.tipe === 'persen' ? `Diskon ${bigValue}` : bigValue}
+                      {isPercent ? `Diskon ${bigValue}` : bigValue}
                     </p>
 
                     <h3 className="text-xs sm:text-sm text-[#4F627A] leading-snug">

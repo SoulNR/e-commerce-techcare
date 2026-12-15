@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
+import { triggerHaptic } from '../utils/haptics.js';
 import {
   CheckCircle2,
   Copy,
@@ -10,14 +11,22 @@ import {
   XCircle,
   Lock,
   Printer,
-  Download
+  Download,
+  ZoomIn,
+  X,
+  ShieldCheck,
+  Truck
 } from 'lucide-react';
+import AppleSelect from '../components/AppleSelect';
 import {
   getOrderByNumber,
   uploadOrderPaymentProof,
   confirmOrderReceived,
-  cancelOrder
+  cancelOrder,
+  verifyOrderPayment,
+  updateOrderStatus
 } from '../services/api';
+import { hasPaymentProof, getWarrantyDeadline } from '../utils/format.js';
 import { useAuth } from '../context/AuthContext';
 import { formatIDR, formatDate, formatWeight, getRemainingTime } from '../utils/format';
 
@@ -56,7 +65,7 @@ function getStatusColorClass(statusKey) {
   }
 }
 
-export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToShop }) {
+export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToShop, backLabel = 'Pesanan' }) {
   const { user, isAdmin, isBuyer, openAuthModal } = useAuth();
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -70,7 +79,15 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
   const [copiedField, setCopiedField] = useState('');
   const [confirming, setConfirming] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [zoomProofUrl, setZoomProofUrl] = useState('');
   const [countdown, setCountdown] = useState(null);
+  const [replacingProof, setReplacingProof] = useState(false);
+  const [showReviewBox, setShowReviewBox] = useState(false);
+  const [reviewText, setReviewText] = useState('');
+  const [reviewSaved, setReviewSaved] = useState(false);
+  const [adminBusy, setAdminBusy] = useState(false);
+  const [adminStatus, setAdminStatus] = useState('');
+  const [adminResi, setAdminResi] = useState('');
 
   const loadOrder = async () => {
     setLoading(true);
@@ -78,6 +95,11 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
     const res = await getOrderByNumber(orderNumber);
     if (res.success) {
       setOrder(res.data);
+      setAdminStatus(res.data?.statusKey || 'pending');
+      setAdminResi(res.data?.resi || '');
+      setReplacingProof(false);
+      setProofPreview('');
+      setNotes('');
     } else {
       setError(res.error || 'Pesanan tidak ditemukan.');
     }
@@ -88,8 +110,15 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
     if (orderNumber) loadOrder();
   }, [orderNumber]);
 
+  const proofExists = hasPaymentProof(order);
+
   useEffect(() => {
-    if (!order?.paymentDeadline || order.paymentStatus === 'paid' || order.statusKey === 'cancelled') {
+    if (
+      !order?.paymentDeadline ||
+      order.paymentStatus === 'paid' ||
+      order.statusKey === 'cancelled' ||
+      proofExists
+    ) {
       setCountdown(null);
       return;
     }
@@ -110,9 +139,9 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
     updateTimer();
     const interval = setInterval(updateTimer, 1000);
     return () => clearInterval(interval);
-  }, [order?.paymentDeadline, order?.paymentStatus, order?.statusKey]);
+  }, [order?.paymentDeadline, order?.paymentStatus, order?.statusKey, proofExists, order?.nomorPesanan]);
 
-  const handlePrintInvoice = () => {
+  const buildInvoiceHtml = () => {
     const esc = (v = '') =>
       String(v)
         .replace(/&/g, '&amp;')
@@ -143,7 +172,7 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
       )
       .join('');
 
-    const blob = new Blob([`<!doctype html>
+    return `<!doctype html>
 <html lang="id">
 <head>
   <meta charset="utf-8" />
@@ -178,8 +207,8 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
     <div style="display:flex;justify-content:space-between;gap:20px;margin-bottom:24px;font-size:13px;">
       <div>
         <div style="color:#6E6E73;margin-bottom:4px;">Penerima</div>
-        <div style="font-weight:600;">${esc(canViewFullPII ? order.customer?.nama : maskName(order.customer?.nama))}</div>
-        <div style="color:#424245;">${esc(canViewFullPII ? order.customer?.alamat : maskAddress(order.customer?.alamat))}</div>
+        <div style="font-weight:600;">${esc(isOwnerOrAdmin ? order.customer?.nama : maskName(order.customer?.nama))}</div>
+        <div style="color:#424245;">${esc(isOwnerOrAdmin ? order.customer?.alamat : maskAddress(order.customer?.alamat))}</div>
       </div>
       <div style="text-align:right;">
         <div style="color:#6E6E73;margin-bottom:4px;">Metode &amp; Kurir</div>
@@ -208,16 +237,48 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
     <div class="actions"><button class="btn" onclick="window.print()">Cetak / Simpan PDF</button></div>
   </div>
 </body>
-</html>`], { type: 'text/html;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const opened = window.open(url, '_blank');
-    if (!opened) {
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `Invoice-${order.nomorPesanan}.html`;
-      a.click();
+</html>`;
+  };
+
+  const handlePrintInvoice = () => {
+    triggerHaptic('tap');
+    window.print();
+  };
+
+  const handleAdminVerify = async (action) => {
+    if (!order || adminBusy) return;
+    setAdminBusy(true);
+    const res = await verifyOrderPayment(order.id, action);
+    setAdminBusy(false);
+    if (res.success) {
+      triggerHaptic('success');
+      setActionMsg(action === 'approve' ? 'Pembayaran berhasil disetujui.' : 'Bukti pembayaran ditolak.');
+      await loadOrder();
+      setTimeout(() => setActionMsg(''), 4000);
+    } else {
+      triggerHaptic('error');
+      setActionMsg(res.error || 'Gagal memproses verifikasi.');
     }
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  };
+
+  const handleAdminUpdateStatus = async (e) => {
+    e.preventDefault();
+    if (!order || adminBusy) return;
+    setAdminBusy(true);
+    const res = await updateOrderStatus(order.id, {
+      statusKey: adminStatus,
+      resi: adminResi.trim()
+    });
+    setAdminBusy(false);
+    if (res.success) {
+      triggerHaptic('success');
+      setActionMsg('Status pesanan & resi berhasil diperbarui.');
+      await loadOrder();
+      setTimeout(() => setActionMsg(''), 4000);
+    } else {
+      triggerHaptic('error');
+      setActionMsg(res.error || 'Gagal memperbarui status pesanan.');
+    }
   };
 
   const handleCopy = async (text, key) => {
@@ -287,12 +348,17 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
     });
     setUploading(false);
     if (res.success) {
+      triggerHaptic('success');
       setOrder(res.data);
+      setReplacingProof(false);
+      setProofPreview('');
+      setNotes('');
       setNotes('');
       setProofPreview(null);
       setActionMsg('Bukti pembayaran terkirim. Tim TechCare akan segera memverifikasi.');
       setTimeout(() => setActionMsg(''), 5000);
     } else {
+      triggerHaptic('error');
       setUploadError(res.error || 'Gagal mengunggah bukti pembayaran.');
     }
   };
@@ -305,6 +371,9 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
     setConfirming(false);
     if (res.success && res.data) {
       setOrder(res.data);
+      setReplacingProof(false);
+      setProofPreview('');
+      setNotes('');
       setActionMsg('Pesanan selesai. Garansi toko TechCare resmi aktif.');
     } else if (res.error) {
       setUploadError(res.error);
@@ -321,6 +390,9 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
     setCancelling(false);
     if (res.success && res.data) {
       setOrder(res.data);
+      setReplacingProof(false);
+      setProofPreview('');
+      setNotes('');
       setActionMsg('Pesanan dibatalkan dan stok produk telah dikembalikan.');
     } else if (res.error) {
       setUploadError(res.error);
@@ -371,6 +443,7 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
   const isCancelled = order.statusKey === 'cancelled';
   const isPaid = order.paymentStatus === 'paid';
   const isAwaiting = order.paymentStatus === 'awaiting_verification';
+  const showUploadForm = !hasPaymentProof(order) || replacingProof;
   const isRejected = order.paymentStatus === 'rejected';
   const isShipped = order.statusKey === 'shipped';
   const isQris =
@@ -413,9 +486,9 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      className="bg-[#F5F5F7] text-[#1D1D1F] py-6 sm:py-10 pb-16"
+      className="bg-[#F5F5F7] text-[#1D1D1F] py-6 sm:py-10 pb-16 print:bg-white print:p-0"
     >
-      <div className="max-w-[880px] mx-auto px-4 sm:px-6 space-y-5">
+      <div className="max-w-[880px] mx-auto px-4 sm:px-6 space-y-5 print:hidden">
         {/* Top Back Navigation */}
         <button
           type="button"
@@ -423,7 +496,7 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
           className="inline-flex items-center gap-1 min-h-[40px] text-[14px] font-medium text-[#0071E3] hover:underline cursor-pointer"
         >
           <ChevronLeft size={17} strokeWidth={2} />
-          <span>Pesanan</span>
+          <span>{backLabel}</span>
         </button>
 
         {actionMsg && (
@@ -470,14 +543,16 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
                 </button>
                 <span>·</span>
                 <span>{formatDate(order.tanggal)}</span>
-                <span>·</span>
+              </div>
+
+              <div className="pt-2">
                 <button
                   type="button"
                   onClick={handlePrintInvoice}
-                  className="inline-flex items-center gap-1 text-[12px] font-medium text-[#0071E3] hover:underline cursor-pointer"
+                  className="h-[36px] px-4 rounded-[980px] bg-[#1D1D1F] hover:bg-[#333336] text-white text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
-                  <Printer size={12} />
-                  <span>Cetak Invoice</span>
+                  <Printer size={13} />
+                  <span>Unduh Invoice (PDF)</span>
                 </button>
               </div>
             </div>
@@ -507,14 +582,6 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
             </div>
           ) : (
             <div className="space-y-2.5 pt-1">
-              <div className="h-[4px] w-full bg-[#E5E5EA] rounded-full overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all duration-500 ${
-                    order.statusKey === 'completed' ? 'bg-[#1D7F3E]' : 'bg-[#0071E3]'
-                  }`}
-                  style={{ width: `${progressPercent}%` }}
-                />
-              </div>
               <div className="hidden sm:grid sm:grid-cols-6 gap-2">
                 {steps.map((step, idx) => {
                   const done = currentStepIdx >= idx;
@@ -558,7 +625,7 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
                   <span>{copiedField === 'resi' ? 'Tersalin' : 'Salin Resi'}</span>
                 </button>
               )}
-              {isOwnerOrAdmin && isShipped && (
+              {!isAdmin && isOwnerOrAdmin && isShipped && (
                 <button
                   type="button"
                   disabled={confirming}
@@ -612,7 +679,11 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
                 <h2 className="text-[18px] font-semibold tracking-[-0.015em] text-[#1D1D1F]">
                   Pembayaran
                 </h2>
-                {countdown && !countdown.expired && (
+                {order.statusKey === 'awaiting_verification' ? (
+                  <span className="text-[12px] font-semibold px-2.5 py-1 rounded-full bg-[#FF9500]/15 text-[#B25000]">
+                    Menunggu verifikasi
+                  </span>
+                ) : countdown && !countdown.expired && (
                   <span className="text-[12px] font-medium text-[#B64400] tabular-nums">
                     Sisa {String(countdown.hours).padStart(2, '0')}:
                     {String(countdown.minutes).padStart(2, '0')}:
@@ -677,15 +748,26 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
                 <div className="pt-1 flex items-center justify-between gap-3 border-t border-[#E5E5EA] pt-4">
                   <div className="space-y-0.5">
                     <p className="text-[12px] text-[#6E6E73]">
-                      {isMandiri ? 'Bank Mandiri' : 'Bank BCA'} · PT TechCare Solusi Teknologi
+                      {(order.metodeBayar || '').toLowerCase().includes('mandiri')
+                        ? 'Bank Mandiri · Soul Nurrahman'
+                        : 'Bank BRI · Soul Nurrahman'}
                     </p>
                     <p className="text-[17px] font-semibold text-[#1D1D1F] tabular-nums">
-                      {isMandiri ? '1330029481022' : '8271039821'}
+                      {(order.metodeBayar || '').toLowerCase().includes('mandiri')
+                        ? '1290015349349'
+                        : '044201012908535'}
                     </p>
                   </div>
                   <button
                     type="button"
-                    onClick={() => handleCopy(isMandiri ? '1330029481022' : '8271039821', 'rek')}
+                    onClick={() =>
+                      handleCopy(
+                        (order.metodeBayar || '').toLowerCase().includes('mandiri')
+                          ? '1290015349349'
+                          : '044201012908535',
+                        'rek'
+                      )
+                    }
                     className="h-[36px] px-4 rounded-[980px] bg-[#F5F5F7] hover:bg-[#E8E8ED] text-[#1D1D1F] text-[12px] font-medium cursor-pointer"
                   >
                     {copiedField === 'rek' ? 'Tersalin' : 'Salin'}
@@ -694,6 +776,7 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
               )}
             </div>
 
+            {showUploadForm ? (
             <form
               onSubmit={handleUploadProof}
               className="bg-white rounded-[22px] p-6 shadow-[0_1px_3px_rgba(0,0,0,0.04)] ring-1 ring-black/[0.05] space-y-4"
@@ -745,7 +828,7 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
 
               <input
                 type="text"
-                placeholder="Catatan opsional (mis. Transfer BCA a.n. Budi)"
+                placeholder="Catatan opsional (mis. Transfer BRI a.n. Budi)"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 className="w-full h-[44px] px-4 rounded-[12px] bg-[#F5F5F7] text-[14px] text-[#1D1D1F] placeholder:text-[#86868B] focus:outline-none focus:ring-2 focus:ring-[#0071E3]"
@@ -760,7 +843,144 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
               >
                 {uploading ? 'Mengirim...' : 'Kirim Bukti Pembayaran'}
               </button>
+              {replacingProof && (
+                <button
+                  type="button"
+                  onClick={() => { setReplacingProof(false); setProofPreview(''); }}
+                  className="w-full h-[44px] rounded-[980px] bg-[#F5F5F7] hover:bg-[#E8E8ED] text-[#1D1D1F] text-[14px] font-medium cursor-pointer"
+                >
+                  Batal ganti bukti
+                </button>
+              )}
             </form>
+            ) : (
+              <div className="bg-white rounded-[22px] p-6 shadow-[0_1px_3px_rgba(0,0,0,0.04)] ring-1 ring-black/[0.05] space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <h2 className="text-[18px] font-semibold tracking-[-0.015em] text-[#1D1D1F]">Menunggu verifikasi admin</h2>
+                  <span className="px-2.5 py-1 rounded-full bg-[#FF9500]/15 text-[#B25000] text-[12px] font-medium whitespace-nowrap">Menunggu verifikasi</span>
+                </div>
+                {order.paymentProofUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setZoomProofUrl(order.paymentProofUrl)}
+                    className="w-full bg-[#F5F5F7] hover:bg-[#ECECF0] rounded-[16px] p-4 text-center transition-colors cursor-zoom-in group"
+                    aria-label="Perbesar bukti pembayaran"
+                  >
+                    <img
+                      src={order.paymentProofUrl}
+                      alt="Bukti pembayaran terunggah"
+                      className="max-h-48 mx-auto rounded-xl object-contain"
+                    />
+                    <span className="mt-2.5 inline-flex items-center gap-1.5 text-[12px] font-medium text-[#0071E3] group-hover:underline">
+                      <ZoomIn size={14} />
+                      <span>Ketuk untuk memperbesar bukti</span>
+                    </span>
+                  </button>
+                )}
+                <p className="text-[13px] text-[#6E6E73]">
+                  Bukti pembayaran sudah diterima. Admin akan memeriksa dan memperbarui status pesanan.
+                </p>
+                {!isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setReplacingProof(true)}
+                    className="w-full h-[44px] rounded-[980px] bg-[#F5F5F7] hover:bg-[#E8E8ED] text-[#1D1D1F] text-[14px] font-medium cursor-pointer"
+                  >
+                    Ganti bukti
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Admin Operational Controls (Full Page, Mobile & Desktop Responsive) */}
+        {isAdmin && (
+          <section className="bg-white rounded-[22px] p-6 sm:p-7 shadow-[0_1px_3px_rgba(0,0,0,0.04)] ring-1 ring-black/[0.05] space-y-5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <ShieldCheck size={18} className="text-[#0071E3]" />
+                <h2 className="text-[18px] font-semibold tracking-[-0.015em] text-[#1D1D1F]">
+                  Kontrol Operasional Admin
+                </h2>
+              </div>
+              <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-[#F5F5F7] text-[#6E6E73]">
+                {order.status}
+              </span>
+            </div>
+
+            {order.paymentStatus === 'awaiting_verification' && (
+              <div className="p-4 rounded-[16px] bg-[#F5F5F7] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <p className="text-[14px] font-semibold text-[#1D1D1F]">Verifikasi Bukti Pembayaran</p>
+                  <p className="text-[12px] text-[#6E6E73]">
+                    Periksa nominal &amp; tanggal transfer pada bukti di atas sebelum menyetujui.
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={adminBusy}
+                    onClick={() => handleAdminVerify('approve')}
+                    className="h-[40px] px-4 rounded-[980px] bg-[#0071E3] hover:bg-[#0077ED] text-white text-[13px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <CheckCircle2 size={15} />
+                    <span>Setujui</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={adminBusy}
+                    onClick={() => handleAdminVerify('reject')}
+                    className="h-[40px] px-4 rounded-[980px] bg-[#D70015]/10 hover:bg-[#D70015] text-[#D70015] hover:text-white text-[13px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <XCircle size={15} />
+                    <span>Tolak</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {(order.paymentStatus === 'paid' ||
+              ['paid', 'processing', 'shipped', 'completed'].includes(order.statusKey)) && (
+              <form onSubmit={handleAdminUpdateStatus} className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3 items-end">
+                <div>
+                  <label className="block text-[12px] font-medium text-[#6E6E73] mb-1.5">
+                    Status Pesanan
+                  </label>
+                  <AppleSelect
+                    value={adminStatus}
+                    onChange={setAdminStatus}
+                    options={[
+                      { value: 'paid', label: 'Pembayaran Diterima' },
+                      { value: 'processing', label: 'Dikemas & QC 32 Titik' },
+                      { value: 'shipped', label: 'Sedang Diantar Kurir' },
+                      { value: 'completed', label: 'Selesai' },
+                      { value: 'cancelled', label: 'Dibatalkan' }
+                    ]}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[12px] font-medium text-[#6E6E73] mb-1.5">
+                    Nomor Resi Pengiriman
+                  </label>
+                  <input
+                    type="text"
+                    value={adminResi}
+                    onChange={(e) => setAdminResi(e.target.value)}
+                    placeholder="Isi setelah paket dikirim (mis. JNE...)"
+                    className="tc-input"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={adminBusy}
+                  className="h-[44px] px-5 rounded-[980px] bg-[#1D1D1F] hover:bg-[#333336] text-white text-[13px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <Truck size={15} />
+                  <span>{adminBusy ? 'Menyimpan...' : 'Simpan Status'}</span>
+                </button>
+              </form>
+            )}
           </section>
         )}
 
@@ -881,7 +1101,7 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
               <div className="py-2.5 flex justify-between gap-4">
                 <dt className="text-[#6E6E73] shrink-0">WhatsApp</dt>
                 <dd className="text-[#1D1D1F] text-right tabular-nums">
-                  {isOwnerOrAdmin ? order.customer?.telepon : maskPhone(order.customer?.telepon)}
+                  {maskPhone(order.customer?.telepon)}
                 </dd>
               </div>
               <div className="py-2.5 flex justify-between gap-4">
@@ -898,14 +1118,236 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
                     : `${order.customer?.kota || order.shippingZone || 'Indonesia'} (alamat disembunyikan)`}
                 </dd>
               </div>
-              <div className="py-2.5 last:pb-0 flex justify-between gap-4">
+              <div className="py-2.5 flex justify-between gap-4">
                 <dt className="text-[#6E6E73] shrink-0">Kurir</dt>
                 <dd className="text-[#1D1D1F] text-right">{order.kurir || 'JNE Reguler'}</dd>
+              </div>
+              <div className="py-2.5 last:pb-0 flex items-center justify-between gap-4">
+                <dt className="text-[#6E6E73] shrink-0">Garansi Unit</dt>
+                <dd className="text-right space-y-1.5">
+                  {order.statusKey === 'cancelled' ? (
+                    <span className="text-[#6E6E73] text-[13px] block">Tidak berlaku (Dibatalkan)</span>
+                  ) : ['shipped', 'completed'].includes(order.statusKey) ? (
+                    <>
+                      <span className="text-[#1D1D1F] font-medium block tabular-nums">
+                        Aktif s.d. {formatDate(getWarrantyDeadline(order.tanggal, 90))}
+                      </span>
+                      {!isAdmin && isOwnerOrAdmin && (
+                        <a
+                          href={`https://wa.me/6285890673568?text=${encodeURIComponent(
+                            `Halo TechCare, saya ingin mengajukan klaim garansi untuk pesanan #${order.nomorPesanan}.`
+                          )}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center justify-center h-[30px] px-3 rounded-[980px] bg-[#F5F5F7] hover:bg-[#E8E8ED] text-[#0071E3] text-[12px] font-medium transition-colors"
+                        >
+                          Ajukan Klaim Garansi
+                        </a>
+                      )}
+                    </>
+                  ) : (
+                    <span className="text-[#1D1D1F] font-medium block">90 hari setelah unit diterima</span>
+                  )}
+                </dd>
               </div>
             </dl>
           </div>
         </section>
+
+        {showReviewBox && (
+          <section className="bg-white rounded-[22px] p-5 shadow-[0_1px_3px_rgba(0,0,0,0.04)] ring-1 ring-black/[0.05] space-y-3">
+            <h3 className="text-[15px] font-semibold text-[#1D1D1F]">Tulis Ulasan Pembeli</h3>
+            <textarea
+              rows={2}
+              value={reviewText}
+              onChange={(e) => setReviewText(e.target.value)}
+              placeholder="Bagikan pengalaman Anda menggunakan unit ini..."
+              className="tc-input"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                if (!reviewText.trim()) return;
+                try {
+                  const list = JSON.parse(localStorage.getItem('techcare_reviews_v1') || '[]');
+                  list.push({ orderNumber: order.nomorPesanan, text: reviewText.trim(), createdAt: new Date().toISOString() });
+                  localStorage.setItem('techcare_reviews_v1', JSON.stringify(list));
+                } catch {}
+                setReviewSaved(true);
+                setShowReviewBox(false);
+              }}
+              className="h-[38px] px-5 rounded-[980px] bg-[#0071E3] text-white text-[13px] font-medium cursor-pointer"
+            >
+              Kirim Ulasan
+            </button>
+          </section>
+        )}
+
+        {/* Sticky Action Bar */}
+        <div className="sticky bottom-16 md:bottom-4 z-30 bg-white/95 backdrop-blur-xl rounded-[20px] p-3 shadow-lg ring-1 ring-black/[0.06] flex flex-wrap items-center justify-between gap-2 print:hidden">
+          {isAdmin ? (
+            <span className="h-[34px] px-3 rounded-[980px] bg-[#F5F5F7] text-[#6E6E73] text-[12px] font-medium inline-flex items-center">
+              Mode Tinjauan Admin
+            </span>
+          ) : (
+            <a
+              href={`https://wa.me/6285890673568?text=${encodeURIComponent(`Halo TechCare, saya ingin menanyakan pesanan ${order.nomorPesanan}`)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="h-[38px] px-4 rounded-[980px] bg-[#F5F5F7] hover:bg-[#E8E8ED] text-[#1D1D1F] text-[13px] font-medium inline-flex items-center justify-center"
+            >
+              Hubungi penjual
+            </a>
+          )}
+          <div className="flex items-center gap-2 ml-auto">
+            {!isAdmin && order.statusKey === 'completed' && (
+              <button
+                type="button"
+                onClick={() => setShowReviewBox((p) => !p)}
+                className="h-[38px] px-4 rounded-[980px] bg-[#F5F5F7] hover:bg-[#E8E8ED] text-[#1D1D1F] text-[13px] font-medium cursor-pointer"
+              >
+                {reviewSaved ? 'Ulasan terkirim' : 'Tulis ulasan'}
+              </button>
+            )}
+            {!isAdmin && (
+              <button
+                type="button"
+                onClick={onBackToShop}
+                className="h-[38px] px-4 rounded-[980px] bg-[#0071E3] hover:bg-[#0077ED] text-white text-[13px] font-medium cursor-pointer"
+              >
+                Beli lagi
+              </button>
+            )}
+            <a
+              href="/qc/TC-QC-X1C9-001"
+              className="h-[38px] px-4 rounded-[980px] bg-[#F5F5F7] hover:bg-[#E8E8ED] text-[#1D1D1F] text-[13px] font-medium inline-flex items-center"
+            >
+              Lihat Sertifikat QC
+            </a>
+          </div>
+        </div>
       </div>
+
+      {/* Dedicated A4 Print Invoice View */}
+      <div className="hidden print:block max-w-[740px] mx-auto p-6 bg-white text-[#1D1D1F] space-y-5">
+        <div className="flex items-start justify-between border-b border-[#E5E5EA] pb-4">
+          <div className="flex items-center gap-3">
+            <img src="/logo-mark.png" alt="TechCare" className="w-8 h-8 object-contain" />
+            <div>
+              <h1 className="text-[20px] font-semibold tracking-tight leading-none">TECHCARE</h1>
+              <p className="text-[11px] text-[#6E6E73] mt-1">Workshop Depok · techcare.store.id@gmail.com</p>
+            </div>
+          </div>
+          <div className="text-right">
+            <p className="text-[11px] uppercase tracking-wider text-[#6E6E73]">Invoice Resmi</p>
+            <p className="text-[15px] font-semibold tabular-nums">#{order.nomorPesanan}</p>
+            <p className="text-[11px] text-[#6E6E73]">{formatDate(order.tanggal)}</p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-4 text-[12px]">
+          <div className="p-3 rounded-xl bg-[#F5F5F7]">
+            <p className="text-[10px] uppercase tracking-wider text-[#6E6E73] mb-1">Penerima</p>
+            <p className="font-semibold">{order.customer?.nama}</p>
+            <p>{order.customer?.telepon}</p>
+            <p className="text-[#424245]">
+              {order.customer?.alamat}, {order.customer?.kota} {order.customer?.kodePos}
+            </p>
+          </div>
+          <div className="p-3 rounded-xl bg-[#F5F5F7]">
+            <p className="text-[10px] uppercase tracking-wider text-[#6E6E73] mb-1">Pembayaran & Pengiriman</p>
+            <p className="font-semibold">{order.status}</p>
+            <p>Metode: {String(order.metodePembayaran || 'QRIS / Transfer').toUpperCase()}</p>
+            <p>Kurir: {order.kurir || 'JNE Reguler'}</p>
+            {order.resi && <p>Resi: {order.resi}</p>}
+          </div>
+        </div>
+
+        <table className="w-full text-[12px] border-collapse">
+          <thead>
+            <tr className="border-b border-[#D2D2D7] text-[#6E6E73] text-left">
+              <th className="py-2">Produk</th>
+              <th className="py-2 text-center">Qty</th>
+              <th className="py-2 text-right">Harga</th>
+              <th className="py-2 text-right">Subtotal</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#E5E5EA]">
+            {(order.items || []).map((item, idx) => (
+              <tr key={idx}>
+                <td className="py-2.5">
+                  <p className="font-medium">{item.nama}</p>
+                  {item.specLabel && <p className="text-[10px] text-[#6E6E73]">{item.specLabel}</p>}
+                </td>
+                <td className="py-2.5 text-center tabular-nums">{item.jumlah}</td>
+                <td className="py-2.5 text-right tabular-nums">{formatIDR(item.harga)}</td>
+                <td className="py-2.5 text-right font-medium tabular-nums">
+                  {formatIDR((item.harga || 0) * (item.jumlah || 1))}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        <div className="ml-auto max-w-[280px] space-y-1.5 text-[12px] pt-2 border-t border-[#E5E5EA]">
+          <div className="flex justify-between">
+            <span className="text-[#6E6E73]">Subtotal</span>
+            <span className="tabular-nums">{formatIDR(order.subtotal)}</span>
+          </div>
+          {order.diskon > 0 && (
+            <div className="flex justify-between text-[#1D7F3E]">
+              <span>Diskon</span>
+              <span className="tabular-nums">-{formatIDR(order.diskon)}</span>
+            </div>
+          )}
+          <div className="flex justify-between">
+            <span className="text-[#6E6E73]">Ongkos Kirim</span>
+            <span className="tabular-nums">{order.ongkosKirim === 0 ? 'Gratis' : formatIDR(order.ongkosKirim)}</span>
+          </div>
+          {(() => {
+            const uniqueVal =
+              order.kodeUnik ||
+              order.uniqueCode ||
+              Math.max(0, (order.total || 0) - (order.subtotal || 0) + (order.diskon || 0) - (order.ongkosKirim || 0));
+            return uniqueVal > 0 ? (
+              <div className="flex justify-between">
+                <span className="text-[#6E6E73]">Kode Unik</span>
+                <span className="tabular-nums">{formatIDR(uniqueVal)}</span>
+              </div>
+            ) : null;
+          })()}
+          <div className="flex justify-between text-[14px] font-semibold pt-2 border-t border-[#1D1D1F]">
+            <span>Total</span>
+            <span className="tabular-nums">{formatIDR(order.total)}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Tap-to-Zoom Lightbox for Payment Proof */}
+      {zoomProofUrl && (
+        <div
+          onClick={() => setZoomProofUrl('')}
+          className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 print:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Preview Bukti Pembayaran"
+        >
+          <button
+            type="button"
+            onClick={() => setZoomProofUrl('')}
+            aria-label="Tutup preview"
+            className="fixed top-5 right-5 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
+          >
+            <X size={20} />
+          </button>
+          <img
+            src={zoomProofUrl}
+            alt="Bukti pembayaran diperbesar"
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-full max-h-[88vh] rounded-[20px] shadow-2xl object-contain bg-white"
+          />
+        </div>
+      )}
     </motion.div>
   );
 }

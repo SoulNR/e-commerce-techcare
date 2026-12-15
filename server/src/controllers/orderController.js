@@ -110,6 +110,12 @@ function generateOrderNumber() {
 }
 
 exports.createOrder = async (req, res) => {
+  if (req.user && req.user.role === 'admin') {
+    return res.status(403).json({
+      success: false,
+      message: 'Akun Administrator tidak dapat membuat pesanan pembelian. Gunakan akun Pembeli untuk bertransaksi.'
+    });
+  }
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
@@ -212,7 +218,17 @@ exports.createOrder = async (req, res) => {
         subtotal: itemSubtotal
       });
 
-      await connection.query('UPDATE products SET stock = stock - ? WHERE id = ?', [qty, product.id]);
+      const [stockUpdate] = await connection.query(
+        'UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?',
+        [qty, product.id, qty]
+      );
+      if (!stockUpdate || stockUpdate.affectedRows === 0) {
+        await connection.rollback();
+        return res.status(400).json({
+          success: false,
+          message: `Stok untuk "${product.name}" baru saja habis.`
+        });
+      }
     }
 
     // Hitung diskon & ongkir 100% di server (abaikan angka arbitrary dari client)
@@ -417,6 +433,13 @@ exports.uploadPaymentProof = async (req, res) => {
     }
 
     const order = orders[0];
+    if (req.user && req.user.role === 'admin') {
+      safeUnlink(uploadedPath);
+      return res.status(403).json({
+        success: false,
+        message: 'Admin hanya dapat memverifikasi bukti pembayaran, tidak dapat mengganti bukti milik pembeli.'
+      });
+    }
     if (!canAccessOrder(order, req, req.body.email)) {
       safeUnlink(uploadedPath);
       return res.status(403).json({ success: false, message: 'Akses ditolak untuk mengunggah bukti pesanan ini.' });

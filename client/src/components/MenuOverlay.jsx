@@ -9,7 +9,7 @@ import { useWishlist } from '../context/WishlistContext';
  * Large 28px typography with smooth stagger animation, giving access to every route
  * (Beranda, Katalog, Lacak Pesanan, Favorit, Masuk/Akun, Jasa IT, Standar QC, Admin).
  */
-export default function MenuOverlay({ isOpen, onClose, onNavigate, currentPage }) {
+export default function MenuOverlay({ isOpen, onClose, onNavigate, currentPage, onOpenAccount }) {
   const { user, isAdmin, isGuest, logout, openAuthModal } = useAuth();
   const { wishlistCount, setIsWishlistOpen } = useWishlist();
   const shouldReduceMotion = useReducedMotion();
@@ -39,11 +39,14 @@ export default function MenuOverlay({ isOpen, onClose, onNavigate, currentPage }
       page: 'wishlist',
       onClick: () => { onClose(); setIsWishlistOpen(true); }
     },
-    ...(isAdmin
-      ? [{ label: 'Admin', page: 'admin', onClick: () => { onNavigate('admin'); onClose(); } }]
+      ...(isAdmin
+      ? [
+          { label: 'Admin', page: 'admin', onClick: () => { onNavigate('admin'); onClose(); } },
+          { label: 'Akun', page: 'account', onClick: () => { onClose(); onOpenAccount?.(); } }
+        ]
       : isGuest
       ? [{ label: 'Masuk', page: 'auth', onClick: () => { onClose(); openAuthModal('login'); } }]
-      : [])
+      : [{ label: 'Akun', page: 'account', onClick: () => { onClose(); onOpenAccount?.(); } }])
   ];
 
   return (
@@ -112,10 +115,10 @@ export default function MenuOverlay({ isOpen, onClose, onNavigate, currentPage }
                     logout();
                     onClose();
                   }}
-                  className="inline-flex items-center gap-2 text-[15px] text-[#6E6E73] hover:text-[#1D1D1F] transition-colors"
+                  className="inline-flex items-center gap-2 py-2 text-[17px] font-medium text-[#D70015] hover:opacity-70 transition-opacity cursor-pointer"
                 >
-                  <LogOut size={16} strokeWidth={1.7} />
-                  <span>Keluar dari {user?.name || 'Akun'}</span>
+                  <LogOut size={18} strokeWidth={1.9} />
+                  <span>Keluar</span>
                 </button>
               </div>
             )}

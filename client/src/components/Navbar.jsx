@@ -5,6 +5,7 @@ import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { useWishlist } from '../context/WishlistContext';
 import MenuOverlay from './MenuOverlay';
+import AccountModal from './AccountModal';
 
 /**
  * Apple.com/id Global Navbar:
@@ -15,9 +16,10 @@ import MenuOverlay from './MenuOverlay';
 export default function Navbar({ onNavigate, onQuickSearch, currentPage }) {
   const { totalItems, setIsCartOpen } = useCart();
   const { wishlistCount, setIsWishlistOpen } = useWishlist();
-  const { user, isAdmin, isGuest, openAuthModal } = useAuth();
+  const { isAdmin, isGuest, openAuthModal } = useAuth();
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchValue, setSearchValue] = useState('');
   const [isScrolled, setIsScrolled] = useState(false);
@@ -54,7 +56,7 @@ export default function Navbar({ onNavigate, onQuickSearch, currentPage }) {
   const navLinks = [
     { label: 'Beranda', page: 'home' },
     { label: 'Katalog', page: 'shop' },
-    { label: 'Pesanan', page: 'orders' },
+    ...(!isAdmin ? [{ label: 'Pesanan', page: 'orders' }] : []),
     { label: 'Jasa IT', page: 'about' },
     { label: 'Standar QC', page: 'learn' }
   ];
@@ -177,28 +179,30 @@ export default function Navbar({ onNavigate, onQuickSearch, currentPage }) {
             ) : (
               <button
                 type="button"
-                onClick={() => (isGuest ? openAuthModal('login') : handleLinkClick('orders'))}
+                onClick={() => (isGuest ? openAuthModal('login') : onNavigate('account'))}
                 className="hidden md:inline-flex items-center gap-1.5 px-2 h-8 text-[12px] tracking-[-0.01em] text-[#1D1D1F]/80 hover:text-[#1D1D1F] transition-colors cursor-pointer"
               >
                 <User size={14} strokeWidth={1.7} />
-                <span className="max-w-[84px] truncate">{isGuest ? 'Masuk' : user?.name || 'Akun'}</span>
+                <span className="max-w-[84px] truncate">{isGuest ? 'Masuk' : 'Akun'}</span>
               </button>
             )}
 
-            {/* Bag Icon with Tiny Blue Badge (No black pill!) */}
-            <button
-              type="button"
-              onClick={() => setIsCartOpen(true)}
-              className="relative w-9 h-9 flex items-center justify-center text-[#1D1D1F]/85 hover:text-[#1D1D1F] transition-colors"
-              aria-label={`Keranjang belanja, ${totalItems} item`}
-            >
-              <ShoppingBag size={16} strokeWidth={1.7} />
-              {totalItems > 0 && (
-                <span className="absolute top-1 right-0.5 min-w-[15px] h-[15px] px-1 rounded-full bg-[#0071E3] text-white text-[9px] font-semibold flex items-center justify-center tabular-nums">
-                  {totalItems}
-                </span>
-              )}
-            </button>
+            {/* Bag Icon (Buyers & Guests only — hidden for Admin) */}
+            {!isAdmin && (
+              <button
+                type="button"
+                onClick={() => setIsCartOpen(true)}
+                className="relative w-9 h-9 flex items-center justify-center text-[#1D1D1F]/85 hover:text-[#1D1D1F] transition-colors"
+                aria-label={`Keranjang belanja, ${totalItems} item`}
+              >
+                <ShoppingBag size={16} strokeWidth={1.7} />
+                {totalItems > 0 && (
+                  <span className="absolute top-1 right-0.5 min-w-[15px] h-[15px] px-1 rounded-full bg-[#0071E3] text-white text-[9px] font-semibold flex items-center justify-center tabular-nums">
+                    {totalItems}
+                  </span>
+                )}
+              </button>
+            )}
 
             {/* Minimal Apple 2-line menu icon (mobile only < 768px) opening Fullscreen White MenuOverlay */}
             <button
@@ -323,6 +327,12 @@ export default function Navbar({ onNavigate, onQuickSearch, currentPage }) {
         onClose={() => setMenuOpen(false)}
         onNavigate={onNavigate}
         currentPage={currentPage}
+        onOpenAccount={() => onNavigate('account')}
+      />
+      <AccountModal
+        isOpen={accountOpen}
+        onClose={() => setAccountOpen(false)}
+        onGoAdmin={() => onNavigate('admin')}
       />
     </>
   );

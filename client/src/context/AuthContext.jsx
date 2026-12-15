@@ -6,6 +6,17 @@ import {
   isValidEmail,
   isStrongPassword
 } from '../utils/security';
+import { appendAuditLog } from '../utils/audit';
+import { triggerHaptic } from '../utils/haptics';
+import {
+  getFirebaseAuth,
+  isFirebaseConfigured,
+  normalizeIndoPhone,
+  GoogleAuthProvider,
+  RecaptchaVerifier,
+  signInWithPopup,
+  signInWithPhoneNumber
+} from '../utils/firebase';
 
 const AuthContext = createContext();
 
@@ -54,13 +65,34 @@ function normalizeRole(role) {
   return role === 'admin' ? 'admin' : 'buyer';
 }
 
+function formatBirthDateForUi(val) {
+  if (!val) return '';
+  const s = String(val);
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) return s;
+  const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return `${iso[3]}/${iso[2]}/${iso[1]}`;
+  return s;
+}
+
 function toPublicUser(u) {
   return {
     id: u.id,
     name: u.name,
+    username: u.username || '',
+    bio: u.bio || '',
     email: u.email,
     role: normalizeRole(u.role),
     phone: u.phone || '',
+    gender: u.gender || '',
+    birthDate: formatBirthDateForUi(u.birthDate || u.birth_date || ''),
+    avatar: u.avatar || '',
+    authProvider: u.auth_provider || u.authProvider || 'password',
+    hasPassword:
+      u.has_password !== undefined
+        ? Boolean(u.has_password)
+        : u.hasPassword !== undefined
+        ? Boolean(u.hasPassword)
+        : Boolean(u.passwordHash),
     isActive: u.isActive !== false,
     createdAt: u.createdAt || u.created_at || new Date().toISOString()
   };
@@ -69,6 +101,10 @@ function toPublicUser(u) {
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => {
     try {
+      if (API_MODE === 'api' && !localStorage.getItem(STORAGE_KEY_TOKEN)) {
+        localStorage.removeItem(STORAGE_KEY_USER);
+        return null;
+      }
       const stored = localStorage.getItem(STORAGE_KEY_USER);
       return stored ? JSON.parse(stored) : null;
     } catch {
@@ -79,6 +115,7 @@ export function AuthProvider({ children }) {
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authModalTab, setAuthModalTab] = useState('login');
   const [authNotice, setAuthNotice] = useState('');
+  const [authSuccessToast, setAuthSuccessToast] = useState('');
   const [pendingRedirectAction, setPendingRedirectAction] = useState(null);
 
   useEffect(() => {
@@ -144,6 +181,9 @@ export function AuthProvider({ children }) {
     setUser(withExpiry);
     setIsAuthModalOpen(false);
     setAuthNotice('');
+    setAuthSuccessToast(`Selamat datang, ${withExpiry.name || 'Pengguna TechCare'}`);
+    setTimeout(() => setAuthSuccessToast(''), 2800);
+    triggerHaptic('success');
 
     if (pendingRedirectAction) {
       const fn = pendingRedirectAction;
@@ -152,7 +192,7 @@ export function AuthProvider({ children }) {
     }
   };
 
-  const login = async (email, password) => {
+  const login = async (email, password, _rememberMe = false) => {
     const cleanEmail = sanitizeText(email, 190).toLowerCase();
     const cleanPass = String(password || '').trim();
 
@@ -194,10 +234,22 @@ export function AuthProvider({ children }) {
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
+        appendAuditLog({
+          aksi: 'LOGIN_FAILED',
+          target: cleanEmail,
+          aktor: cleanEmail,
+          role: 'guest'
+        });
         throw new Error(data.message || 'Email atau password tidak sesuai.');
       }
       if (data.token) localStorage.setItem(STORAGE_KEY_TOKEN, data.token);
       const sessionUser = toPublicUser(data.user);
+      appendAuditLog({
+        aksi: sessionUser.role === 'admin' ? 'ADMIN_LOGIN' : 'USER_LOGIN',
+        target: `${sessionUser.name} (${sessionUser.email})`,
+        aktor: `${sessionUser.name} (${sessionUser.email})`,
+        role: sessionUser.role
+      });
       finishAuthSuccess(sessionUser);
       return { success: true, user: sessionUser };
     }
@@ -207,22 +259,46 @@ export function AuthProvider({ children }) {
     const found = usersList.find((u) => u.email.toLowerCase() === cleanEmail);
 
     if (!found) {
+      appendAuditLog({
+        aksi: 'LOGIN_FAILED',
+        target: `${cleanEmail} (akun tidak ditemukan)`,
+        aktor: cleanEmail,
+        role: 'guest'
+      });
       const rem = recordFailedAttempt();
       throw new Error(`Email atau password tidak sesuai. Sisa percobaan: ${rem}x.`);
     }
 
     if (found.isActive === false) {
+      appendAuditLog({
+        aksi: 'LOGIN_FAILED',
+        target: `${cleanEmail} (akun nonaktif)`,
+        aktor: cleanEmail,
+        role: found.role || 'buyer'
+      });
       throw new Error('Akun ini sedang dinonaktifkan oleh Administrator.');
     }
 
     const valid = await verifyPassword(cleanPass, found.passwordHash);
     if (!valid) {
+      appendAuditLog({
+        aksi: 'LOGIN_FAILED',
+        target: `${cleanEmail} (password salah)`,
+        aktor: cleanEmail,
+        role: found.role || 'buyer'
+      });
       const rem = recordFailedAttempt();
       throw new Error(`Email atau password tidak sesuai. Sisa percobaan: ${rem}x.`);
     }
 
     localStorage.removeItem(LOCK_KEY);
     const sessionUser = toPublicUser(found);
+    appendAuditLog({
+      aksi: sessionUser.role === 'admin' ? 'ADMIN_LOGIN' : 'USER_LOGIN',
+      target: `${sessionUser.name} (${sessionUser.email})`,
+      aktor: `${sessionUser.name} (${sessionUser.email})`,
+      role: sessionUser.role
+    });
     finishAuthSuccess(sessionUser);
     return { success: true, user: sessionUser };
   };
@@ -239,8 +315,8 @@ export function AuthProvider({ children }) {
     if (!isValidEmail(cleanEmail)) {
       throw new Error('Format alamat email tidak valid.');
     }
-    if (!isStrongPassword(cleanPass)) {
-      throw new Error('Password minimal 6 karakter demi keamanan akun Anda.');
+    if (!isStrongPassword(cleanPass, cleanEmail)) {
+      throw new Error('Gunakan minimal 8 karakter dengan kombinasi huruf dan angka.');
     }
 
     if (API_MODE === 'api') {
@@ -283,7 +359,130 @@ export function AuthProvider({ children }) {
     return { success: true, user: sessionUser };
   };
 
+  const updateProfile = async ({ name, username, bio, phone, gender, birthDate, avatar }) => {
+    if (!user) return;
+    const cleanName = sanitizeText(name || user.name, 80);
+    const cleanUsername = sanitizeText(username || '', 40).replace(/\s+/g, '').toLowerCase();
+    const cleanBio = sanitizeText(bio || '', 160);
+    const cleanPhone = sanitizeText(phone || '', 25);
+    const cleanGender = sanitizeText(gender || '', 20);
+    const cleanBirth = sanitizeText(birthDate || '', 20);
+    const safeAvatar =
+      avatar === ''
+        ? ''
+        : typeof avatar === 'string' && avatar.startsWith('data:image/')
+        ? avatar
+        : user.avatar || '';
+    const updated = {
+      ...user,
+      name: cleanName,
+      username: cleanUsername,
+      bio: cleanBio,
+      phone: cleanPhone,
+      gender: cleanGender,
+      birthDate: cleanBirth,
+      avatar: safeAvatar
+    };
+    setUser(updated);
+    const list = getRegisteredUsers();
+    const idx = list.findIndex((u) => u.email?.toLowerCase() === user.email?.toLowerCase());
+    if (idx !== -1) {
+      list[idx] = {
+        ...list[idx],
+        name: cleanName,
+        username: cleanUsername,
+        bio: cleanBio,
+        phone: cleanPhone,
+        gender: cleanGender,
+        birthDate: cleanBirth,
+        avatar: safeAvatar
+      };
+      saveRegisteredUsers(list);
+    }
+    if (API_MODE === 'api') {
+      const token = localStorage.getItem(STORAGE_KEY_TOKEN);
+      if (!token) {
+        throw new Error('Sesi lama terdeteksi. Silakan keluar dan masuk ulang.');
+      }
+      const res = await fetch(`${API_URL}/auth/profile`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          name: cleanName,
+          username: cleanUsername,
+          bio: cleanBio,
+          phone: cleanPhone,
+          gender: cleanGender,
+          birthDate: cleanBirth,
+          avatar: safeAvatar
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success || !data.user) {
+        throw new Error(data.message || 'Gagal menyimpan perubahan ke server.');
+      }
+      setUser(toPublicUser(data.user));
+    }
+  };
+
+  const setAccountPassword = async ({ currentPassword = '', newPassword }) => {
+    if (!user) throw new Error('Silakan masuk terlebih dahulu.');
+    const cleanNew = String(newPassword || '').trim();
+    if (!isStrongPassword(cleanNew)) {
+      throw new Error('Password baru minimal 8 karakter dan tidak boleh menggunakan kata sandi umum.');
+    }
+    if (user.email && cleanNew.toLowerCase() === String(user.email).toLowerCase()) {
+      throw new Error('Password tidak boleh sama dengan alamat email.');
+    }
+
+    if (API_MODE === 'api') {
+      const token = localStorage.getItem(STORAGE_KEY_TOKEN);
+      if (!token) {
+        throw new Error('Sesi kedaluwarsa. Silakan masuk ulang.');
+      }
+      const res = await fetch(`${API_URL}/auth/password`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ currentPassword, newPassword: cleanNew })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Gagal menyimpan password.');
+      }
+      setUser((prev) => (prev ? { ...prev, hasPassword: true } : prev));
+      return { success: true, message: data.message || 'Password berhasil disimpan.' };
+    }
+
+    const list = getRegisteredUsers();
+    const idx = list.findIndex((u) => u.email?.toLowerCase() === user.email?.toLowerCase());
+    const nextHash = await hashPassword(cleanNew);
+    if (idx !== -1) {
+      if (list[idx].passwordHash) {
+        const ok = await verifyPassword(currentPassword, list[idx].passwordHash);
+        if (!ok) throw new Error('Password saat ini tidak sesuai.');
+      }
+      list[idx] = { ...list[idx], passwordHash: nextHash };
+      saveRegisteredUsers(list);
+    }
+    setUser((prev) => (prev ? { ...prev, hasPassword: true } : prev));
+    return { success: true, message: 'Password berhasil disimpan.' };
+  };
+
   const logout = () => {
+    if (user) {
+      appendAuditLog({
+        aksi: user.role === 'admin' ? 'ADMIN_LOGOUT' : 'USER_LOGOUT',
+        target: `${user.name} (${user.email})`,
+        aktor: `${user.name} (${user.email})`,
+        role: user.role || 'buyer'
+      });
+    }
     localStorage.removeItem(STORAGE_KEY_TOKEN);
     setUser(null);
     setPendingRedirectAction(null);
@@ -373,6 +572,59 @@ export function AuthProvider({ children }) {
     return { success: true, data: updated.map(toPublicUser) };
   };
 
+  const deleteUserByAdmin = async (userId) => {
+    if (user && String(user.id) === String(userId)) {
+      return { success: false, error: 'Tidak dapat menghapus akun Anda sendiri.' };
+    }
+    if (API_MODE === 'api') {
+      try {
+        const token = localStorage.getItem(STORAGE_KEY_TOKEN);
+        const res = await fetch(`${API_URL}/admin/users/${userId}`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        const data = await res.json();
+        return res.ok && data.success
+          ? { success: true }
+          : { success: false, error: data.message || 'Gagal menghapus pengguna.' };
+      } catch {
+        return { success: false, error: 'Gagal menghubungi server.' };
+      }
+    }
+    const remaining = getRegisteredUsers().filter((u) => String(u.id) !== String(userId));
+    saveRegisteredUsers(remaining);
+    return { success: true, data: remaining.map(toPublicUser) };
+  };
+
+  const deleteAccount = async () => {
+    if (!user) return { success: false, error: 'Belum masuk akun.' };
+    if (user.role === 'admin') {
+      return { success: false, error: 'Akun Administrator tidak dapat dihapus sendiri.' };
+    }
+    if (API_MODE === 'api') {
+      try {
+        const token = localStorage.getItem(STORAGE_KEY_TOKEN);
+        const res = await fetch(`${API_URL}/auth/account`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          return { success: false, error: data.message || 'Gagal menghapus akun.' };
+        }
+      } catch {
+        return { success: false, error: 'Gagal menghubungi server.' };
+      }
+    } else {
+      const remaining = getRegisteredUsers().filter((u) => String(u.id) !== String(user.id));
+      saveRegisteredUsers(remaining);
+    }
+    localStorage.removeItem(STORAGE_KEY_TOKEN);
+    localStorage.removeItem(STORAGE_KEY_USER);
+    setUser(null);
+    return { success: true };
+  };
+
   const createUserByAdmin = async ({ name, email, password, phone, role = 'buyer' }) => {
     const cleanName = sanitizeText(name, 120);
     const cleanEmail = sanitizeText(email, 190).toLowerCase();
@@ -409,6 +661,152 @@ export function AuthProvider({ children }) {
   const isBuyer = user?.role === 'buyer';
   const isGuest = !user;
 
+  const exchangeFirebaseToken = async (idToken, providerLabel) => {
+    const res = await fetch(`${API_URL}/auth/firebase`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success || !data.user) {
+      throw new Error(data.message || 'Gagal verifikasi akun dengan server.');
+    }
+    if (data.token) localStorage.setItem(STORAGE_KEY_TOKEN, data.token);
+    const sessionUser = toPublicUser(data.user);
+    appendAuditLog({
+      aksi: sessionUser.role === 'admin' ? 'ADMIN_LOGIN' : 'USER_LOGIN',
+      target: `${sessionUser.name} (${providerLabel})`,
+      aktor: `${sessionUser.name} (${sessionUser.email})`,
+      role: sessionUser.role
+    });
+    finishAuthSuccess(sessionUser);
+    return { success: true, user: sessionUser };
+  };
+
+  const loginWithGoogle = async () => {
+    if (API_MODE !== 'api') {
+      throw new Error('Login Google membutuhkan mode API (server MySQL) aktif.');
+    }
+    if (!isFirebaseConfigured()) {
+      throw new Error('Konfigurasi Firebase belum lengkap di client/.env.');
+    }
+    const auth = getFirebaseAuth();
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    const cred = await signInWithPopup(auth, provider);
+    const idToken = await cred.user.getIdToken();
+    return exchangeFirebaseToken(idToken, 'google');
+  };
+
+  const sendPhoneOtp = async (rawPhone, recaptchaContainerId) => {
+    if (API_MODE !== 'api') {
+      throw new Error('OTP No. HP membutuhkan mode API (server MySQL) aktif.');
+    }
+    if (!isFirebaseConfigured()) {
+      throw new Error('Konfigurasi Firebase belum lengkap di client/.env.');
+    }
+    const e164 = normalizeIndoPhone(rawPhone);
+    if (!/^\+\d{9,15}$/.test(e164)) {
+      throw new Error('Masukkan nomor HP Indonesia yang valid (mis. 081234567890).');
+    }
+    const auth = getFirebaseAuth();
+    if (window._tcRecaptchaVerifier) {
+      try {
+        window._tcRecaptchaVerifier.clear();
+      } catch {
+        // ignore clear errors
+      }
+      window._tcRecaptchaVerifier = null;
+    }
+    const containerEl = document.getElementById(recaptchaContainerId);
+    if (!containerEl) {
+      throw new Error('Kontainer verifikasi reCAPTCHA tidak ditemukan.');
+    }
+    // Always mount RecaptchaVerifier on a fresh child node so retries never hit "already rendered"
+    containerEl.innerHTML = '';
+    const freshNode = document.createElement('div');
+    containerEl.appendChild(freshNode);
+
+    const verifier = new RecaptchaVerifier(auth, freshNode, {
+      size: 'invisible'
+    });
+    window._tcRecaptchaVerifier = verifier;
+    try {
+      return await signInWithPhoneNumber(auth, e164, verifier);
+    } catch (err) {
+      try {
+        verifier.clear();
+      } catch {
+        // ignore cleanup error
+      }
+      if (window._tcRecaptchaVerifier === verifier) {
+        window._tcRecaptchaVerifier = null;
+      }
+      containerEl.innerHTML = '';
+      throw err;
+    }
+  };
+
+  const verifyPhoneOtp = async (confirmationResult, code) => {
+    const cleanCode = String(code || '').replace(/\D/g, '').slice(0, 6);
+    if (cleanCode.length !== 6) {
+      throw new Error('Masukkan 6 digit kode OTP SMS.');
+    }
+    const cred = await confirmationResult.confirm(cleanCode);
+    const idToken = await cred.user.getIdToken();
+    return exchangeFirebaseToken(idToken, 'phone_otp');
+  };
+
+  const sendEmailOtp = async (rawEmail) => {
+    if (API_MODE !== 'api') {
+      throw new Error('OTP Email membutuhkan mode API (server MySQL) aktif.');
+    }
+    const cleanEmail = sanitizeText(rawEmail, 190).toLowerCase();
+    if (!isValidEmail(cleanEmail)) {
+      throw new Error('Masukkan alamat email yang valid.');
+    }
+    const res = await fetch(`${API_URL}/auth/email-otp/send`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: cleanEmail })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) {
+      throw new Error(data.message || 'Gagal mengirim kode OTP ke email.');
+    }
+    return data;
+  };
+
+  const verifyEmailOtp = async (rawEmail, code) => {
+    if (API_MODE !== 'api') {
+      throw new Error('OTP Email membutuhkan mode API (server MySQL) aktif.');
+    }
+    const cleanEmail = sanitizeText(rawEmail, 190).toLowerCase();
+    const cleanCode = String(code || '').replace(/\D/g, '').slice(0, 6);
+    if (!isValidEmail(cleanEmail) || cleanCode.length !== 6) {
+      throw new Error('Masukkan email valid dan 6 digit kode OTP.');
+    }
+    const res = await fetch(`${API_URL}/auth/email-otp/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: cleanEmail, code: cleanCode })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success || !data.user) {
+      throw new Error(data.message || 'Kode OTP salah atau kedaluwarsa.');
+    }
+    if (data.token) localStorage.setItem(STORAGE_KEY_TOKEN, data.token);
+    const sessionUser = toPublicUser(data.user);
+    appendAuditLog({
+      aksi: sessionUser.role === 'admin' ? 'ADMIN_LOGIN' : 'USER_LOGIN',
+      target: `${sessionUser.name} (email_otp)`,
+      aktor: `${sessionUser.name} (${sessionUser.email})`,
+      role: sessionUser.role
+    });
+    finishAuthSuccess(sessionUser);
+    return { success: true, user: sessionUser };
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -419,12 +817,21 @@ export function AuthProvider({ children }) {
         apiMode: API_MODE,
         login,
         register,
+        loginWithGoogle,
+        sendPhoneOtp,
+        verifyPhoneOtp,
+        sendEmailOtp,
+        verifyEmailOtp,
+        updateProfile,
+        setAccountPassword,
         logout,
         loginAsAdminDemo,
         loginAsBuyerDemo,
         getUsers,
         updateUserRole,
         toggleUserActive,
+        deleteUserByAdmin,
+        deleteAccount,
         createUserByAdmin,
         isAuthModalOpen,
         authModalTab,
@@ -435,6 +842,18 @@ export function AuthProvider({ children }) {
       }}
     >
       {children}
+      {authSuccessToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-20 left-1/2 -translate-x-1/2 z-[70] flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#1D1D1F]/95 backdrop-blur-md text-white text-[13px] font-medium shadow-xl whitespace-nowrap animate-fade-in"
+        >
+          <span className="w-5 h-5 rounded-full bg-[#34C759] text-white flex items-center justify-center shrink-0 text-[11px] font-bold">
+            ✓
+          </span>
+          <span>{authSuccessToast}</span>
+        </div>
+      )}
     </AuthContext.Provider>
   );
 }

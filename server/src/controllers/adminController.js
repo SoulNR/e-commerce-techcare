@@ -525,3 +525,43 @@ exports.updateUserRole = async (req, res) => {
     return res.status(500).json({ success: false, message: 'Gagal memperbarui role pengguna.' });
   }
 };
+
+exports.deleteUser = async (req, res) => {
+  const conn = await pool.getConnection();
+  try {
+    const targetId = Number(req.params.id);
+    if (!Number.isInteger(targetId) || targetId <= 0) {
+      return res.status(400).json({ success: false, message: 'ID pengguna tidak valid.' });
+    }
+    if (targetId === Number(req.user.id)) {
+      return res.status(400).json({ success: false, message: 'Tidak dapat menghapus akun Anda sendiri.' });
+    }
+
+    const [[targetUser]] = await conn.query('SELECT id, role FROM users WHERE id = ? LIMIT 1', [targetId]);
+    if (!targetUser) {
+      return res.status(404).json({ success: false, message: 'Pengguna tidak ditemukan.' });
+    }
+    if (targetUser.role === 'admin') {
+      return res.status(403).json({
+        success: false,
+        message: 'Ubah role akun menjadi customer terlebih dahulu sebelum menghapus.'
+      });
+    }
+
+    await conn.beginTransaction();
+    await conn.query('UPDATE orders SET user_id = NULL WHERE user_id = ?', [targetId]);
+    await conn.query('UPDATE service_bookings SET user_id = NULL WHERE user_id = ?', [targetId]);
+    await conn.query('DELETE FROM user_addresses WHERE user_id = ?', [targetId]);
+    await conn.query('DELETE FROM user_sync_state WHERE user_id = ?', [targetId]);
+    await conn.query('DELETE FROM users WHERE id = ?', [targetId]);
+    await conn.commit();
+
+    return res.json({ success: true, message: 'Pengguna berhasil dihapus.' });
+  } catch (error) {
+    await conn.rollback().catch(() => {});
+    console.error('deleteUser error:', error);
+    return res.status(500).json({ success: false, message: 'Gagal menghapus pengguna.' });
+  } finally {
+    conn.release();
+  }
+};

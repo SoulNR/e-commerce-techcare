@@ -14,6 +14,7 @@ import {
   mockOrders
 } from '../data/mock';
 import { sanitizeText } from '../utils/security';
+import { getPaymentDeadline, calculateOrderTotals } from '../utils/format.js';
 
 const API_MODE = (import.meta.env.VITE_API_MODE || 'demo').toLowerCase();
 const API_URL = import.meta.env.VITE_API_URL || '/api';
@@ -28,7 +29,7 @@ const STORAGE_KEYS = {
   PRODUCTS: 'techcare_products_v4',
   COLLECTIONS: 'techcare_collections_v4',
   DISCOUNTS: 'techcare_discounts_v4',
-  ORDERS: 'techcare_orders_v4'
+  ORDERS: 'techcare_orders_v5'
 };
 
 function getStored(key, fallback) {
@@ -67,6 +68,51 @@ export const ORDER_STATUS_MAP = {
 // PRODUCTS & COLLECTIONS
 // ============================================================================
 
+function normalizeApiProduct(p) {
+  if (!p) return p;
+  if (p.nama !== undefined && p.harga !== undefined && p.stok !== undefined) return p;
+  const mockMatch = mockProducts.find((m) => m.slug === p.slug || String(m.id) === String(p.id));
+  const rawPrice = Number(p.price ?? p.harga ?? 0);
+  const rawOrig = Number(p.original_price ?? p.hargaAsli ?? rawPrice);
+  const rawStock = Number(p.stock ?? p.stok ?? 0);
+  const galeri = Array.isArray(p.gallery_urls) && p.gallery_urls.length > 0
+    ? p.gallery_urls
+    : Array.isArray(p.galeri) && p.galeri.length > 0
+    ? p.galeri
+    : mockMatch?.galeri || (p.image_url ? [p.image_url] : []);
+  const gambarList = Array.isArray(p.gambar) && p.gambar.length > 0
+    ? p.gambar
+    : Array.isArray(mockMatch?.gambar) && mockMatch.gambar.length > 0
+    ? mockMatch.gambar
+    : galeri.length > 0
+    ? galeri
+    : p.image_url
+    ? [p.image_url]
+    : ['/assets/products/thinkpad-x1-carbon-front.png'];
+  return {
+    ...(mockMatch || {}),
+    id: p.id,
+    brand: p.brand || mockMatch?.brand || 'TECHCARE',
+    nama: p.name || p.nama || mockMatch?.nama || 'Produk TechCare',
+    slug: p.slug,
+    tagline: p.tagline || mockMatch?.tagline || '',
+    deskripsi: p.description || p.deskripsi || mockMatch?.deskripsi || '',
+    fitur: Array.isArray(p.features) && p.features.length > 0 ? p.features : mockMatch?.fitur || [],
+    hargaAsli: rawOrig,
+    harga: rawPrice,
+    diskonPersen: Number(p.discount_percentage ?? p.diskonPersen ?? 0),
+    stok: rawStock,
+    beratGram: Number(p.weight_gram ?? p.beratGram ?? mockMatch?.beratGram ?? 1000),
+    koleksi: p.collection_name || p.koleksi || mockMatch?.koleksi || 'Laptop Second',
+    koleksiSlug: p.collection_slug || p.koleksiSlug || mockMatch?.koleksiSlug || 'laptop-second',
+    gambar: gambarList,
+    galeri,
+    warna: p.color || p.warna || mockMatch?.warna || 'Matte Black',
+    isBestseller: Boolean(p.is_bestseller ?? p.isBestseller),
+    isActive: p.is_active !== undefined ? Boolean(p.is_active) : true
+  };
+}
+
 export async function getProducts(filter = {}) {
   if (API_MODE === 'api') {
     try {
@@ -76,8 +122,13 @@ export async function getProducts(filter = {}) {
       if (filter.bestseller) qs.set('bestseller', 'true');
       const res = await fetch(`${API_URL}/products?${qs.toString()}`);
       const json = await res.json();
-      if (res.ok && json.success) {
-        return { success: true, data: json.products, count: json.count };
+      if (res.ok && json.success && Array.isArray(json.products)) {
+        let normalized = json.products.map(normalizeApiProduct);
+        if (filter.brand) {
+          const targetBrand = filter.brand.toLowerCase();
+          normalized = normalized.filter((p) => (p.brand || '').toLowerCase().includes(targetBrand));
+        }
+        return { success: true, data: normalized, count: normalized.length };
       }
     } catch {
       // Fallback ke data lokal bila API tidak aktif
@@ -197,15 +248,50 @@ export async function deleteCollection(id) {
 // ============================================================================
 
 export async function getDiscounts() {
+  if (API_MODE === 'api') {
+    try {
+      const res = await fetch(`${API_URL}/coupons/active`);
+      const json = await res.json();
+      if (res.ok && json.success && Array.isArray(json.coupons)) {
+        return { success: true, data: json.coupons };
+      }
+    } catch {
+      // fallback to local cache
+    }
+  }
   await delay(120, 220);
   const discounts = getStored(STORAGE_KEYS.DISCOUNTS, mockDiscounts);
   return { success: true, data: discounts };
 }
 
 export async function validateDiscount(kode, subtotal = 0) {
+  const normalized = sanitizeText(kode, 40).toUpperCase();
+  if (API_MODE === 'api') {
+    try {
+      const res = await fetch(`${API_URL}/coupons/validate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: normalized, subtotal })
+      });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        return {
+          success: true,
+          data: {
+            ...json.voucher,
+            nominalDiskon: json.discount
+          }
+        };
+      }
+      if (res.status >= 400 && res.status < 500) {
+        return { success: false, error: json.message || 'Kupon promo tidak valid.' };
+      }
+    } catch {
+      // fallback to local
+    }
+  }
   await delay(150, 260);
   const discounts = getStored(STORAGE_KEYS.DISCOUNTS, mockDiscounts);
-  const normalized = sanitizeText(kode, 40).toUpperCase();
   const found = discounts.find((d) => d.kode === normalized && d.aktif);
 
   if (!found) {
@@ -244,9 +330,34 @@ export async function validateDiscount(kode, subtotal = 0) {
 }
 
 export async function createDiscount(payload) {
+  const kode = sanitizeText(payload.kode, 30).toUpperCase();
+  if (API_MODE === 'api') {
+    try {
+      const res = await fetch(`${API_URL}/admin/coupons`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify({
+          kode,
+          tipe: payload.tipe === 'nominal' ? 'fixed' : 'percent',
+          nilai: payload.nilai,
+          minBelanja: payload.minBelanja,
+          kuota: payload.kuota,
+          berakhir: payload.berlakuSampai || '2026-12-31'
+        })
+      });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        return { success: true, data: { id: json.id, kode }, message: 'Kupon diskon berhasil dibuat!' };
+      }
+      if (res.status >= 400 && res.status < 500) {
+        return { success: false, error: json.message || 'Gagal membuat kupon.' };
+      }
+    } catch {
+      // fallback to local
+    }
+  }
   await delay(200, 320);
   const discounts = getStored(STORAGE_KEYS.DISCOUNTS, mockDiscounts);
-  const kode = sanitizeText(payload.kode, 30).toUpperCase();
 
   if (!kode) {
     return { success: false, error: 'Kode kupon wajib diisi.' };
@@ -338,7 +449,7 @@ export async function createOrder(payload) {
   const nomorPesanan = `TC-${dateStr}-${randomNum}`;
   const now = new Date();
   const nowIso = now.toISOString();
-  const paymentDeadline = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString();
+  const paymentDeadline = getPaymentDeadline(now);
 
   // Kode unik 3 digit (101 - 999) untuk verifikasi transfer lokal & QRIS
   const uniqueCode = Number(payload.uniqueCode) || Math.floor(101 + Math.random() * 898);
@@ -353,7 +464,7 @@ export async function createOrder(payload) {
       waktu: nowIso,
       status: 'Pesanan Dibuat',
       lokasi: 'Online Store TECHCARE',
-      keterangan: `Pesanan #${nomorPesanan} berhasil dibuat (${payload.metodeBayar || 'Transfer Bank (BCA)'}) dengan kode unik +Rp ${uniqueCode}. Batas bayar 24 jam.`
+      keterangan: `Pesanan #${nomorPesanan} berhasil dibuat (${payload.metodeBayar || 'Transfer Bank (BRI)'}) dengan kode unik +Rp ${uniqueCode}. Batas bayar 24 jam.`
     }
   ];
 
@@ -380,7 +491,7 @@ export async function createOrder(payload) {
   const subtotal = Math.max(0, Number(payload.subtotal) || 0);
   const diskon = Math.min(subtotal, Math.max(0, Number(payload.diskon) || 0));
   const ongkir = Math.max(0, Number(payload.ongkir) || 0);
-  const totalWithUnique = Math.max(0, subtotal - diskon) + ongkir + uniqueCode;
+  const totalWithUnique = calculateOrderTotals({ subtotal, discount: diskon, shippingCost: ongkir, uniqueCode });
 
   const newOrder = {
     id: `ord-${Date.now()}`,
@@ -398,7 +509,7 @@ export async function createOrder(payload) {
     total: totalWithUnique,
     totalWeightGram: Number(payload.totalWeightGram) || 1000,
     shippingZone: sanitizeText(payload.shippingZone, 100) || 'Jabodetabek',
-    metodeBayar: payload.metodeBayar || 'Transfer Bank (BCA)',
+    metodeBayar: payload.metodeBayar || 'Transfer Bank (BRI)',
     paymentMethodKey: payload.paymentMethodKey || 'bank_transfer',
     paymentStatus: initialPaymentStatus,
     paymentProofUrl: payload.paymentProofUrl || null,

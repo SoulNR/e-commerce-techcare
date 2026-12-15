@@ -1,0 +1,26 @@
+name: TechCare CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install client dependencies
+        run: npm ci --prefix client
+      - name: Install server dependencies
+        run: npm ci --prefix server
+      - name: Run automated test suite (40 tests)
+        run: npm test
+      - name: Build production PWA
+        run: npm run build --prefix client
+      - name: Run npm audit (client)
+        run: npm audit --prefix client --audit-level=critical

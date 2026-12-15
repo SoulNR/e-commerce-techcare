@@ -62,7 +62,7 @@ export default function FilterSheet({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
             onClick={onClose}
-            className="absolute inset-0 bg-black/40 backdrop-blur-[4px]"
+            className="absolute inset-0 bg-black/35 backdrop-blur-md"
           />
 
           <div className="fixed inset-0 pointer-events-none flex items-end sm:items-center sm:justify-center">
@@ -158,7 +158,7 @@ export default function FilterSheet({
                 {/* Urutkan */}
                 <div className="space-y-3 pt-5 border-t border-[#D2D2D7]/60">
                   <p className="text-[14px] font-semibold text-[#1D1D1F]">Urutkan</p>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="rounded-[16px] bg-[#F5F5F7] divide-y divide-[#E5E5EA] overflow-hidden">
                     {sortOptions.map((opt) => {
                       const active = sortBy === opt.value;
                       return (
@@ -166,14 +166,12 @@ export default function FilterSheet({
                           key={opt.value}
                           type="button"
                           onClick={() => onSelectSortBy(opt.value)}
-                          className={`min-h-[42px] px-4 rounded-[12px] text-[14px] text-left flex items-center justify-between transition-colors ${
-                            active
-                              ? 'bg-[#1D1D1F] text-white font-medium'
-                              : 'bg-[#F5F5F7] text-[#1D1D1F] hover:bg-[#E8E8ED]'
-                          }`}
+                          className="w-full min-h-[44px] px-4 text-[14px] text-left flex items-center justify-between transition-colors hover:bg-[#ECECF0] cursor-pointer"
                         >
-                          <span>{opt.label}</span>
-                          {active && <Check size={14} />}
+                          <span className={active ? 'text-[#0071E3] font-semibold' : 'text-[#1D1D1F]'}>
+                            {opt.label}
+                          </span>
+                          {active && <Check size={16} className="text-[#0071E3] shrink-0" />}
                         </button>
                       );
                     })}

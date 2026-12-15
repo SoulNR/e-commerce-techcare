@@ -20,26 +20,27 @@ export default function MobileBottomNav({ currentPage, onNavigate }) {
       onClick: () => onNavigate('shop'),
       activeMatch: ['shop', 'collections', 'product-detail']
     },
-    {
-      key: 'orders',
-      label: 'Pesanan',
-      icon: Package,
-      onClick: () => onNavigate('orders'),
-      activeMatch: ['orders', 'order-detail']
-    },
     isAdmin
       ? {
           key: 'admin',
           label: 'Admin',
           icon: SlidersHorizontal,
-          onClick: () => onNavigate('admin')
+          onClick: () => onNavigate('admin'),
+          activeMatch: ['admin', 'orders', 'order-detail']
         }
       : {
-          key: 'account',
-          label: isGuest ? 'Masuk' : 'Akun',
-          icon: User,
-          onClick: () => (isGuest ? openAuthModal('login') : onNavigate('orders'))
-        }
+          key: 'orders',
+          label: 'Pesanan',
+          icon: Package,
+          onClick: () => onNavigate('orders'),
+          activeMatch: ['orders', 'order-detail']
+        },
+    {
+      key: 'account',
+      label: isGuest ? 'Masuk' : 'Akun',
+      icon: User,
+      onClick: () => (isGuest ? openAuthModal('login') : onNavigate('account'))
+    }
   ];
 
   return (

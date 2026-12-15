@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="560" viewBox="0 0 360 560">
+  <rect width="360" height="560" fill="#F5F5F7"/>
+  <rect x="16" y="24" width="328" height="512" rx="20" fill="#FFFFFF"/>
+  <circle cx="180" cy="86" r="26" fill="#34C759"/>
+  <path d="M168 86l9 9 16-18" stroke="#FFFFFF" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <g font-family="Arial,Helvetica,sans-serif" text-anchor="middle">
+    <text x="180" y="142" font-size="18" font-weight="700" fill="#1D1D1F">Transfer Berhasil</text>
+    <text x="180" y="166" font-size="12" fill="#6E6E73">Contoh bukti untuk demo</text>
+    <text x="180" y="226" font-size="12" fill="#6E6E73">Nominal</text>
+    <text x="180" y="256" font-size="26" font-weight="700" fill="#1D1D1F">Rp 691.487</text>
+  </g>
+  <g font-family="Arial,Helvetica,sans-serif" font-size="13">
+    <text x="36" y="324" fill="#6E6E73">Pengirim</text><text x="324" y="324" text-anchor="end" fill="#1D1D1F">Budi Santoso</text>
+    <text x="36" y="356" fill="#6E6E73">Penerima</text><text x="324" y="356" text-anchor="end" fill="#1D1D1F">TechCare (contoh)</text>
+    <text x="36" y="388" fill="#6E6E73">Status</text><text x="324" y="388" text-anchor="end" fill="#1D1D1F">Berhasil</text>
+  </g>
+  <text x="180" y="480" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="700" fill="#D70015">CONTOH - BUKAN BUKTI ASLI</text>
+</svg>

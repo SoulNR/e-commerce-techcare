@@ -3,12 +3,14 @@ import { Tag, Copy, Check, Percent, ArrowRight, ShieldCheck, Clock } from 'lucid
 import { promoVouchers } from '../data/mockProducts';
 import { formatIDR } from '../utils/format';
 import { useCart } from '../context/CartContext';
+import { triggerHaptic } from '../utils/haptics';
 
 export default function PromoPage({ products, onSelectProduct, onExploreShop }) {
   const { addToCart } = useCart();
   const [copiedCode, setCopiedCode] = useState('');
 
   const handleCopy = (code) => {
+    triggerHaptic('tap');
     navigator.clipboard.writeText(code);
     setCopiedCode(code);
     setTimeout(() => setCopiedCode(''), 2000);

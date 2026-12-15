@@ -6,6 +6,12 @@
  * ============================================================================
  */
 
+import { getPaymentDeadline } from '../utils/format.js';
+
+const HOUR = 60 * 60 * 1000;
+const SEED_PENDING_CREATED = new Date(Date.now() - 3 * HOUR).toISOString();
+const SEED_PENDING_PROOF_AT = new Date(Date.now() - 3 * HOUR + 7 * 60 * 1000).toISOString();
+
 export const mockProducts = [
   {
     id: 1,
@@ -801,7 +807,7 @@ export const mockOrders = [
         waktu: '2026-11-17T08:00:00Z',
         status: 'Pembayaran Diverifikasi',
         lokasi: 'Sistem TECHCARE',
-        keterangan: 'Pembayaran QRIS sebesar Rp 8.500.000 telah diverifikasi admin.'
+        keterangan: 'Pembayaran QRIS sebesar Rp 8.548.214 telah diverifikasi admin.'
       },
       {
         waktu: '2026-11-17T07:15:00Z',
@@ -814,7 +820,7 @@ export const mockOrders = [
   {
     id: 'ord-102',
     nomorPesanan: 'TC-261118-5521',
-    tanggal: '2026-11-18T01:05:00Z',
+    tanggal: SEED_PENDING_CREATED,
     userEmail: 'buyer@techcare.id',
     customer: {
       nama: 'Budi Santoso',
@@ -845,25 +851,25 @@ export const mockOrders = [
     total: 691487,
     totalWeightGram: 180,
     shippingZone: 'Jabodetabek',
-    paymentDeadline: new Date(Date.now() + 18 * 60 * 60 * 1000).toISOString(),
+    paymentDeadline: getPaymentDeadline(SEED_PENDING_CREATED),
     metodeBayar: 'Transfer Bank (BCA)',
     paymentMethodKey: 'bank_transfer',
     paymentStatus: 'awaiting_verification',
-    paymentProofUrl: '/images/qris-techcare.svg',
-    paymentNotes: 'Transfer BCA a.n. Budi Santoso pukul 08:10 WIB',
+    paymentProofUrl: '/images/bukti-transfer-contoh.svg',
+    paymentNotes: 'Transfer a.n. Budi Santoso',
     kurir: 'SiCepat BEST (Gratis Ongkir)',
     resi: null,
     status: 'Menunggu Verifikasi',
     statusKey: 'awaiting_verification',
     trackingHistory: [
       {
-        waktu: '2026-11-18T01:12:00Z',
+        waktu: SEED_PENDING_PROOF_AT,
         status: 'Bukti Pembayaran Diunggah',
         lokasi: 'Online Store TECHCARE',
         keterangan: 'Pembeli mengunggah bukti transfer BCA. Menunggu verifikasi Admin.'
       },
       {
-        waktu: '2026-11-18T01:05:00Z',
+        waktu: SEED_PENDING_CREATED,
         status: 'Pesanan Dibuat',
         lokasi: 'Online Store TECHCARE',
         keterangan: 'Pesanan #TC-261118-5521 berhasil dibuat, menunggu pembayaran.'
