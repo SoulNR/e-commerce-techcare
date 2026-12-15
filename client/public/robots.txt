@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /checkout
+Disallow: /orders
+Disallow: /order/
+Disallow: /akun
+Disallow: /api/
+
+Sitemap: https://techcare.lippsrv.my.id/sitemap.xml
