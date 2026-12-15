@@ -239,12 +239,12 @@ export default function AdminDashboard({ onBackToShop, onViewOrder }) {
       { width: 16 },
       { width: 22 }
     ];
-    await writeXlsxFile([headerRow, ...dataRows], {
-      columns,
-      fileName: `laporan-penjualan-techcare-${new Date().toISOString().slice(0, 10)}.xlsx`,
-      fontFamily: 'Arial',
-      fontSize: 11
-    });
+    const fileName = `laporan-penjualan-techcare-${new Date().toISOString().slice(0, 10)}.xlsx`;
+    await writeXlsxFile(
+      [headerRow, ...dataRows],
+      { columns, fontFamily: 'Arial', fontSize: 11 },
+      { worker: false }
+    ).toFile(fileName);
     recordAudit('Export Laporan Excel (.xlsx)', `${filteredOrders.length} pesanan`);
     showToast(`Laporan Excel (${filteredOrders.length} pesanan) berhasil diunduh.`);
   };
