@@ -427,15 +427,24 @@ exports.sendEmailOtp = async (req, res) => {
     );
 
     const rawOrigin = String(req.headers.origin || process.env.PUBLIC_APP_URL || '').trim();
-    const publicLogoUrl = /^https:\/\//i.test(rawOrigin) && !/localhost|127\.0\.0\.1/i.test(rawOrigin)
-      ? `${rawOrigin.replace(/\/$/, '')}/logo-mark.png`
+    const cleanOrigin = /^https?:\/\//i.test(rawOrigin) ? rawOrigin.replace(/\/$/, '') : '';
+    const publicLogoUrl = /^https:\/\//i.test(cleanOrigin) && !/localhost|127\.0\.0\.1/i.test(cleanOrigin)
+      ? `${cleanOrigin}/logo-mark.png`
       : '';
+    const magicToken = jwt.sign(
+      { type: 'email_magic_otp', email, code: otpCode },
+      JWT_SECRET,
+      { expiresIn: '5m' }
+    );
+    const appBaseUrl = cleanOrigin || 'https://techcare.lippsrv.my.id';
+    const magicLinkUrl = `${appBaseUrl}/?otp_token=${encodeURIComponent(magicToken)}`;
 
     await sendBrevoOtpEmail({
       toEmail: email,
       otpCode,
       deviceSummary: getDeviceSummary(req),
-      logoUrl: publicLogoUrl
+      logoUrl: publicLogoUrl,
+      magicLinkUrl
     });
 
     return res.json({
@@ -467,6 +476,39 @@ exports.getMyLoginHistory = async (req, res) => {
     return res.status(500).json({ success: false, message: 'Gagal memuat riwayat perangkat.' });
   }
 };
+
+async function completeEmailOtpLogin(req, email, methodLabel = 'email_otp') {
+  await pool.query('DELETE FROM email_otps WHERE email = ?', [email]);
+
+  let [users] = await pool.query('SELECT * FROM users WHERE email = ? LIMIT 1', [email]);
+  let user = users[0];
+  if (!user) {
+    const displayName = sanitizeText(email.split('@')[0] || 'Pembeli TechCare', 120);
+    const [result] = await pool.query(
+      'INSERT INTO users (name, email, password_hash, auth_provider, role) VALUES (?, ?, NULL, ?, ?)',
+      [displayName, email, 'email_otp', 'customer']
+    );
+    const [created] = await pool.query('SELECT * FROM users WHERE id = ?', [result.insertId]);
+    user = created[0];
+  }
+
+  await writeAuditLog(req, {
+    actorId: user.id,
+    actorName: user.name,
+    actorEmail: user.email,
+    actorRole: user.role,
+    action: user.role === 'admin' ? 'ADMIN_LOGIN' : 'USER_LOGIN',
+    target: `${user.name} (${methodLabel})`
+  });
+
+  const token = jwt.sign(
+    { id: user.id, email: user.email, name: user.name, role: user.role },
+    JWT_SECRET,
+    { expiresIn: '7d' }
+  );
+
+  return { token, user: buildUserResponse(user) };
+}
 
 exports.verifyEmailOtp = async (req, res) => {
   try {
@@ -506,44 +548,68 @@ exports.verifyEmailOtp = async (req, res) => {
       return res.status(401).json({ success: false, message: 'Kode OTP salah.' });
     }
 
-    await pool.query('DELETE FROM email_otps WHERE email = ?', [email]);
-
-    let [users] = await pool.query('SELECT * FROM users WHERE email = ? LIMIT 1', [email]);
-    let user = users[0];
-    if (!user) {
-      const displayName = sanitizeText(email.split('@')[0] || 'Pembeli TechCare', 120);
-      const [result] = await pool.query(
-        'INSERT INTO users (name, email, password_hash, auth_provider, role) VALUES (?, ?, NULL, ?, ?)',
-        [displayName, email, 'email_otp', 'customer']
-      );
-      const [created] = await pool.query('SELECT * FROM users WHERE id = ?', [result.insertId]);
-      user = created[0];
-    }
-
-    await writeAuditLog(req, {
-      actorId: user.id,
-      actorName: user.name,
-      actorEmail: user.email,
-      actorRole: user.role,
-      action: user.role === 'admin' ? 'ADMIN_LOGIN' : 'USER_LOGIN',
-      target: `${user.name} (email_otp)`
-    });
-
-    const token = jwt.sign(
-      { id: user.id, email: user.email, name: user.name, role: user.role },
-      JWT_SECRET,
-      { expiresIn: '7d' }
-    );
-
+    const { token, user } = await completeEmailOtpLogin(req, email, 'email_otp');
     return res.json({
       success: true,
       message: 'Verifikasi OTP berhasil!',
       token,
-      user: buildUserResponse(user)
+      user
     });
   } catch (error) {
     console.error('verifyEmailOtp error:', error);
     return res.status(500).json({ success: false, message: 'Gagal memverifikasi kode OTP.' });
+  }
+};
+
+exports.verifyEmailMagicLink = async (req, res) => {
+  try {
+    const magicToken = String(req.body.token || '').trim();
+    if (!magicToken) {
+      return res.status(400).json({ success: false, message: 'Tautan login tidak valid.' });
+    }
+
+    let payload;
+    try {
+      payload = jwt.verify(magicToken, JWT_SECRET);
+    } catch {
+      return res.status(401).json({ success: false, message: 'Tautan masuk sudah kedaluwarsa atau tidak valid.' });
+    }
+
+    if (payload?.type !== 'email_magic_otp' || !isValidEmail(payload.email) || !/^\d{6}$/.test(String(payload.code || ''))) {
+      return res.status(400).json({ success: false, message: 'Tautan login tidak valid.' });
+    }
+
+    const email = sanitizeText(payload.email, 190).toLowerCase();
+    const [rows] = await pool.query(
+      'SELECT * FROM email_otps WHERE email = ? ORDER BY id DESC LIMIT 1',
+      [email]
+    );
+    if (rows.length === 0) {
+      return res.status(400).json({ success: false, message: 'Tautan masuk sudah dipakai atau tidak ditemukan.' });
+    }
+
+    const record = rows[0];
+    if (new Date(record.expires_at).getTime() <= Date.now()) {
+      await pool.query('DELETE FROM email_otps WHERE id = ?', [record.id]);
+      return res.status(400).json({ success: false, message: 'Tautan masuk sudah kedaluwarsa. Silakan minta baru.' });
+    }
+
+    const expectedHash = hashOtpCode(email, String(payload.code));
+    const match = crypto.timingSafeEqual(Buffer.from(record.code_hash), Buffer.from(expectedHash));
+    if (!match) {
+      return res.status(401).json({ success: false, message: 'Tautan masuk sudah tidak berlaku.' });
+    }
+
+    const { token, user } = await completeEmailOtpLogin(req, email, 'email_magic_link');
+    return res.json({
+      success: true,
+      message: 'Berhasil masuk melalui tautan verifikasi!',
+      token,
+      user
+    });
+  } catch (error) {
+    console.error('verifyEmailMagicLink error:', error);
+    return res.status(500).json({ success: false, message: 'Gagal memverifikasi tautan masuk.' });
   }
 };
 

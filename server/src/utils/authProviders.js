@@ -70,7 +70,7 @@ async function verifyFirebaseIdToken(idToken) {
   };
 }
 
-function buildOtpEmailHtml({ otpCode, deviceSummary = 'Perangkat Web', logoUrl = '' }) {
+function buildOtpEmailHtml({ otpCode, deviceSummary = 'Perangkat Web', logoUrl = '', magicLinkUrl = '' }) {
   const safeDevice = String(deviceSummary || 'Perangkat Web').replace(/[<>&"]/g, '');
   const nowStr = new Date().toLocaleString('id-ID', {
     day: '2-digit',
@@ -109,6 +109,9 @@ function buildOtpEmailHtml({ otpCode, deviceSummary = 'Perangkat Web', logoUrl =
     <div style="background:#F5F5F7;border-radius:18px;padding:22px 16px;text-align:center;margin-bottom:20px;border:1px solid #E5E5EA;">
       <div style="font-size:36px;font-weight:700;letter-spacing:10px;color:#1D1D1F;font-variant-numeric:tabular-nums;padding-left:10px;user-select:all;-webkit-user-select:all;">${otpCode}</div>
     </div>
+    ${/^https?:\/\//i.test(magicLinkUrl) ? `<div style="text-align:center;margin-bottom:20px;">
+      <a href="${magicLinkUrl}" style="display:inline-block;background:#0071E3;color:#FFFFFF;text-decoration:none;font-size:14px;font-weight:600;padding:12px 26px;border-radius:980px;">Masuk Langsung (1 Klik)</a>
+    </div>` : ''}
     <div style="background:#FAFAFC;border-radius:14px;padding:12px 14px;margin-bottom:20px;border:1px solid #EFEFF4;font-size:12px;color:#424245;line-height:1.5;">
       <div><strong>Perangkat:</strong> ${safeDevice}</div>
       <div><strong>Waktu:</strong> ${nowStr} WIB</div>
@@ -124,7 +127,7 @@ function buildOtpEmailHtml({ otpCode, deviceSummary = 'Perangkat Web', logoUrl =
 </html>`;
 }
 
-async function sendViaGmailSmtp({ toEmail, otpCode, deviceSummary, logoUrl, senderName }) {
+async function sendViaGmailSmtp({ toEmail, otpCode, deviceSummary, logoUrl, magicLinkUrl, senderName }) {
   const gmailUser = String(process.env.GMAIL_SMTP_USER || '').trim();
   const gmailPass = String(process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '');
   if (!gmailUser || !gmailPass) return false;
@@ -138,18 +141,18 @@ async function sendViaGmailSmtp({ toEmail, otpCode, deviceSummary, logoUrl, send
     from: `"${senderName}" <${gmailUser}>`,
     to: toEmail,
     subject: `${otpCode} adalah kode verifikasi TechCare Anda`,
-    html: buildOtpEmailHtml({ otpCode, deviceSummary, logoUrl })
+    html: buildOtpEmailHtml({ otpCode, deviceSummary, logoUrl, magicLinkUrl })
   });
   return true;
 }
 
-async function sendOtpEmail({ toEmail, otpCode, deviceSummary, logoUrl = '' }) {
+async function sendOtpEmail({ toEmail, otpCode, deviceSummary, logoUrl = '', magicLinkUrl = '' }) {
   const senderEmail = process.env.EMAIL_FROM || 'techcare.store.id@gmail.com';
   const senderName = process.env.EMAIL_FROM_NAME || 'TechCare Indonesia';
 
   // 1. Prefer direct Gmail SMTP (clean @gmail.com sender without third-party domain tag)
   try {
-    const sentViaGmail = await sendViaGmailSmtp({ toEmail, otpCode, deviceSummary, logoUrl, senderName });
+    const sentViaGmail = await sendViaGmailSmtp({ toEmail, otpCode, deviceSummary, logoUrl, magicLinkUrl, senderName });
     if (sentViaGmail) return { provider: 'gmail_smtp' };
   } catch (gmailErr) {
     console.warn('Gmail SMTP gagal, fallback ke Brevo:', gmailErr.message);
@@ -172,7 +175,7 @@ async function sendOtpEmail({ toEmail, otpCode, deviceSummary, logoUrl = '' }) {
       sender: { name: senderName, email: senderEmail },
       to: [{ email: toEmail }],
       subject: `${otpCode} adalah kode verifikasi TechCare Anda`,
-      htmlContent: buildOtpEmailHtml({ otpCode, deviceSummary, logoUrl })
+      htmlContent: buildOtpEmailHtml({ otpCode, deviceSummary, logoUrl, magicLinkUrl })
     })
   });
 

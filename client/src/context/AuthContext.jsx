@@ -153,6 +153,47 @@ export function AuthProvider({ children }) {
       });
   }, []);
 
+  // Auto-login 1-Tap Magic Link (?otp_token=...) dari email OTP
+  useEffect(() => {
+    if (API_MODE !== 'api' || typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    const otpToken = url.searchParams.get('otp_token');
+    if (!otpToken) return;
+
+    url.searchParams.delete('otp_token');
+    const cleanRelative = `${url.pathname}${url.search}${url.hash}` || '/';
+    window.history.replaceState({}, '', cleanRelative);
+
+    fetch(`${API_URL}/auth/email-otp/magic`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: otpToken })
+    })
+      .then((res) => res.json().then((data) => ({ ok: res.ok, data })))
+      .then(({ ok, data }) => {
+        if (ok && data?.success && data.token && data.user) {
+          const publicUser = toPublicUser(data.user);
+          localStorage.setItem(STORAGE_KEY_TOKEN, data.token);
+          setUser(publicUser);
+          setIsAuthModalOpen(false);
+          setAuthNotice('');
+          triggerHaptic('success');
+          setAuthSuccessToast(`Selamat datang, ${publicUser.name}`);
+          setTimeout(() => setAuthSuccessToast(''), 3200);
+        } else {
+          triggerHaptic('error');
+          setAuthModalTab('login');
+          setAuthNotice(data?.message || 'Tautan masuk sudah kedaluwarsa. Silakan minta kode baru.');
+          setIsAuthModalOpen(true);
+        }
+      })
+      .catch(() => {
+        setAuthModalTab('login');
+        setAuthNotice('Gagal memverifikasi tautan masuk. Silakan coba lagi.');
+        setIsAuthModalOpen(true);
+      });
+  }, []);
+
   const getRegisteredUsers = () => {
     try {
       const stored = localStorage.getItem(STORAGE_KEY_USERS_DB);

@@ -12,6 +12,7 @@ router.post('/login', authLimiter, authController.login);
 router.post('/firebase', authLimiter, authController.firebaseLogin);
 router.post('/email-otp/send', authLimiter, authController.sendEmailOtp);
 router.post('/email-otp/verify', authLimiter, authController.verifyEmailOtp);
+router.post('/email-otp/magic', authLimiter, authController.verifyEmailMagicLink);
 router.get('/me', authenticateToken, authController.getMe);
 router.put('/profile', authenticateToken, authController.updateProfile);
 router.post('/password', authenticateToken, authController.setOrChangePassword);
