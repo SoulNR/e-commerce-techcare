@@ -76,7 +76,7 @@ export default function PromoBannerSection({ discounts = [], onExploreShop }) {
                       onClick={() => handleCopy(d.kode)}
                       className={`min-h-[42px] px-4 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
                         isCopied
-                          ? 'bg-emerald-700 text-white'
+                          ? 'bg-[#1D7F3E] text-white'
                           : 'bg-[#1D2129] hover:bg-[#323846] text-white'
                       }`}
                     >

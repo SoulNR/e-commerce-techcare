@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   X,
@@ -103,6 +103,47 @@ export default function AccountModal({ isOpen, onClose, onGoAdmin, asPage = fals
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [deletingAccount, setDeletingAccount] = useState(false);
   const [deleteAccountError, setDeleteAccountError] = useState('');
+  const [showCameraModal, setShowCameraModal] = useState(false);
+  const [cameraError, setCameraError] = useState('');
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+
+  const stopCameraStream = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+    setShowCameraModal(false);
+  };
+
+  const openLiveCamera = async () => {
+    setShowPhotoSheet(false);
+    setCameraError('');
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraError('Browser atau perangkat ini tidak mendukung akses kamera langsung.');
+      setShowCameraModal(true);
+      return;
+    }
+    setShowCameraModal(true);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user' },
+        audio: false
+      });
+      streamRef.current = stream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+      }
+    } catch {
+      setCameraError('Izin kamera ditolak atau kamera tidak ditemukan. Gunakan "Unggah foto" untuk memilih file.');
+    }
+  };
+
+  useEffect(() => () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+    }
+  }, []);
 
   const showQuickToast = (msg) => {
     setSaveToast(msg);
@@ -114,7 +155,7 @@ export default function AccountModal({ isOpen, onClose, onGoAdmin, asPage = fals
     if (!isOpen || !user || view !== 'security' || apiMode !== 'api') return;
     let cancelled = false;
     setLoadingHistory(true);
-    const token = localStorage.getItem('techcare_auth_token_v4');
+    const token = localStorage.getItem('techcare_auth_token_v4') || sessionStorage.getItem('techcare_auth_token_v4');
     const apiBase = import.meta.env?.VITE_API_URL || '/api';
     if (!token) {
       setLoadingHistory(false);
@@ -176,7 +217,7 @@ export default function AccountModal({ isOpen, onClose, onGoAdmin, asPage = fals
     if (!isOpen || !user || view !== 'security' || apiMode !== 'api') return;
     let cancelled = false;
     setLoadingHistory(true);
-    const token = localStorage.getItem('techcare_auth_token_v4');
+    const token = localStorage.getItem('techcare_auth_token_v4') || sessionStorage.getItem('techcare_auth_token_v4');
     const apiBase = import.meta.env?.VITE_API_URL || '/api';
     if (!token) {
       setLoadingHistory(false);
@@ -466,16 +507,18 @@ export default function AccountModal({ isOpen, onClose, onGoAdmin, asPage = fals
               <button
                 type="button"
                 onClick={() => setShowPhotoSheet(true)}
-                className="relative group w-20 h-20 rounded-full bg-[#1D1D1F] text-white flex items-center justify-center text-[24px] font-semibold overflow-hidden shadow-sm cursor-pointer"
+                className="relative group w-20 h-20 cursor-pointer"
                 aria-label="Ubah foto profil"
               >
-                {avatar ? (
-                  <img src={avatar} alt={name || user.name} className="w-full h-full object-cover" />
-                ) : (
-                  (name || user.name || 'U')[0].toUpperCase()
-                )}
-                <span className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                  <Camera size={18} className="text-white" />
+                <span className="w-20 h-20 rounded-full bg-[#1D1D1F] text-white flex items-center justify-center text-[24px] font-semibold overflow-hidden shadow-sm">
+                  {avatar ? (
+                    <img src={avatar} alt={name || user.name} className="w-full h-full object-cover" />
+                  ) : (
+                    (name || user.name || 'U')[0].toUpperCase()
+                  )}
+                </span>
+                <span className="absolute bottom-0 right-0 w-7 h-7 rounded-full bg-white text-[#1D1D1F] shadow-md ring-1 ring-black/10 flex items-center justify-center group-hover:bg-[#F5F5F7] transition-colors">
+                  <Camera size={13} strokeWidth={2} />
                 </span>
               </button>
               <div>
@@ -1297,50 +1340,49 @@ export default function AccountModal({ isOpen, onClose, onGoAdmin, asPage = fals
                 <X size={16} />
               </button>
             </div>
-            {[
-              { label: 'Ambil foto', capture: 'user', Icon: Camera },
-              { label: 'Unggah foto', capture: undefined, Icon: ImageIcon }
-            ].map(({ label, capture, Icon }) => (
-              <label
-                key={label}
-                className="w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-[#F5F5F7] text-[15px] text-[#1D1D1F] cursor-pointer"
-              >
-                <Icon size={18} className="text-[#1D1D1F]" />
-                <span>{label}</span>
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  capture={capture}
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (!f) return;
-                    const r = new FileReader();
-                    r.onloadend = () => {
-                      const img = new Image();
-                      img.onload = () => {
-                        const maxW = 320;
-                        const scale = img.width > maxW ? maxW / img.width : 1;
-                        const c = document.createElement('canvas');
-                        c.width = Math.round(img.width * scale);
-                        c.height = Math.round(img.height * scale);
-                        const ctx = c.getContext('2d');
-                        if (ctx) {
-                          ctx.drawImage(img, 0, 0, c.width, c.height);
-                          setAvatar(c.toDataURL('image/jpeg', 0.8));
-                        } else {
-                          setAvatar(r.result);
-                        }
-                        setShowPhotoSheet(false);
-                        setView('profile');
-                      };
-                      img.src = r.result;
+            <button
+              type="button"
+              onClick={openLiveCamera}
+              className="w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-[#F5F5F7] text-[15px] text-[#1D1D1F] cursor-pointer text-left"
+            >
+              <Camera size={18} className="text-[#1D1D1F]" />
+              <span>Ambil foto</span>
+            </button>
+            <label className="w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-[#F5F5F7] text-[15px] text-[#1D1D1F] cursor-pointer">
+              <ImageIcon size={18} className="text-[#1D1D1F]" />
+              <span>Unggah foto</span>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  const r = new FileReader();
+                  r.onloadend = () => {
+                    const img = new Image();
+                    img.onload = () => {
+                      const maxW = 320;
+                      const scale = img.width > maxW ? maxW / img.width : 1;
+                      const c = document.createElement('canvas');
+                      c.width = Math.round(img.width * scale);
+                      c.height = Math.round(img.height * scale);
+                      const ctx = c.getContext('2d');
+                      if (ctx) {
+                        ctx.drawImage(img, 0, 0, c.width, c.height);
+                        setAvatar(c.toDataURL('image/jpeg', 0.8));
+                      } else {
+                        setAvatar(r.result);
+                      }
+                      setShowPhotoSheet(false);
+                      setView('profile');
                     };
-                    r.readAsDataURL(f);
-                  }}
-                />
-              </label>
-            ))}
+                    img.src = r.result;
+                  };
+                  r.readAsDataURL(f);
+                }}
+              />
+            </label>
             {avatar && (
               <>
                 <button
@@ -1372,6 +1414,73 @@ export default function AccountModal({ isOpen, onClose, onGoAdmin, asPage = fals
         </div>
       )}
 
+      {showCameraModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 backdrop-blur-md p-4">
+          <div className="w-full max-w-sm bg-white rounded-[24px] p-5 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-[#E5E5EA] pb-3">
+              <h3 className="text-[16px] font-semibold text-[#1D1D1F]">Kamera Foto Profil</h3>
+              <button
+                type="button"
+                onClick={stopCameraStream}
+                className="w-8 h-8 rounded-full bg-[#F5F5F7] flex items-center justify-center text-[#1D1D1F] cursor-pointer"
+                aria-label="Tutup kamera"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            {cameraError ? (
+              <div className="p-4 rounded-2xl bg-[#FF3B30]/10 text-[#D70015] text-[13px]">
+                {cameraError}
+              </div>
+            ) : (
+              <video
+                ref={videoRef}
+                autoPlay
+                playsInline
+                muted
+                className="w-full aspect-square object-cover rounded-[18px] bg-black -scale-x-100"
+              />
+            )}
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={stopCameraStream}
+                className="flex-1 h-10 rounded-full bg-[#F5F5F7] text-[#1D1D1F] text-[14px] font-medium cursor-pointer"
+              >
+                Batal
+              </button>
+              {!cameraError && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const video = videoRef.current;
+                    if (!video || !video.videoWidth) return;
+                    const maxW = 320;
+                    const scale = video.videoWidth > maxW ? maxW / video.videoWidth : 1;
+                    const c = document.createElement('canvas');
+                    c.width = Math.round(video.videoWidth * scale);
+                    c.height = Math.round(video.videoHeight * scale);
+                    const ctx = c.getContext('2d');
+                    if (ctx) {
+                      ctx.translate(c.width, 0);
+                      ctx.scale(-1, 1);
+                      ctx.drawImage(video, 0, 0, c.width, c.height);
+                      setAvatar(c.toDataURL('image/jpeg', 0.8));
+                    }
+                    stopCameraStream();
+                    setView('profile');
+                  }}
+                  className="flex-1 h-10 rounded-full bg-[#0071E3] hover:bg-[#0077ED] text-white text-[14px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Camera size={15} />
+                  <span>Jepret Foto</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {showPhotoPreview && avatar && (
         <div
           onClick={() => setShowPhotoPreview(false)}
@@ -1383,18 +1492,20 @@ export default function AccountModal({ isOpen, onClose, onGoAdmin, asPage = fals
 
       <AnimatePresence>
         {saveToast && (
-          <motion.div
-            initial={{ opacity: 0, y: -14, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -10, scale: 0.96 }}
-            transition={{ duration: 0.2 }}
-            className="fixed top-20 left-1/2 -translate-x-1/2 z-[60] flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#1D1D1F]/90 backdrop-blur-md text-white text-[13px] font-medium shadow-xl whitespace-nowrap"
-          >
-            <span className="w-5 h-5 rounded-full bg-[#34C759] text-white flex items-center justify-center shrink-0">
-              <Check size={12} strokeWidth={2.5} />
-            </span>
-            <span>{saveToast}</span>
-          </motion.div>
+          <div className="fixed top-16 sm:top-20 inset-x-3 z-[60] pointer-events-none flex justify-center">
+            <motion.div
+              initial={{ opacity: 0, y: -14, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -10, scale: 0.96 }}
+              transition={{ duration: 0.2 }}
+              className="pointer-events-auto inline-flex items-center gap-2.5 px-4 py-2 rounded-full bg-white/80 backdrop-blur-2xl backdrop-saturate-150 text-[#1D1D1F] text-[13px] font-medium shadow-[0_12px_36px_rgba(0,0,0,0.12)] ring-1 ring-black/[0.08] max-w-full sm:max-w-md"
+            >
+              <span className="w-5 h-5 rounded-full bg-[#34C759] text-white flex items-center justify-center shrink-0">
+                <Check size={12} strokeWidth={2.5} />
+              </span>
+              <span className="truncate">{saveToast}</span>
+            </motion.div>
+          </div>
         )}
       </AnimatePresence>
     </div>

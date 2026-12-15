@@ -13,7 +13,7 @@ import {
   mockDiscounts,
   mockOrders
 } from '../data/mock';
-import { sanitizeText } from '../utils/security';
+import { sanitizeText, getStoredAuthToken } from '../utils/security';
 import { getPaymentDeadline, calculateOrderTotals } from '../utils/format.js';
 
 const API_MODE = (import.meta.env.VITE_API_MODE || 'demo').toLowerCase();
@@ -50,13 +50,15 @@ function setStored(key, val) {
 }
 
 function getAuthHeaders() {
-  const token = localStorage.getItem('techcare_auth_token_v4');
+  const token = getStoredAuthToken();
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
 function getCurrentSessionRole() {
   try {
-    const raw = localStorage.getItem('techcare_auth_user_v4');
+    const raw =
+      localStorage.getItem('techcare_auth_user_v4') ||
+      sessionStorage.getItem('techcare_auth_user_v4');
     return raw ? JSON.parse(raw)?.role || '' : '';
   } catch {
     return '';

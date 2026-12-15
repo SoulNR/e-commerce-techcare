@@ -3,6 +3,7 @@ import { Heart, Check } from 'lucide-react';
 import { formatIDR } from '../utils/format';
 import { useCart } from '../context/CartContext';
 import { useWishlist } from '../context/WishlistContext';
+import { useAuth } from '../context/AuthContext';
 
 /**
  * Clean Apple-Style Product Card (v2):
@@ -16,6 +17,7 @@ import { useWishlist } from '../context/WishlistContext';
 export default function ProductCard({ product, onSelect }) {
   const { addToCart } = useCart();
   const { isWishlisted, toggleWishlist } = useWishlist();
+  const { isAdmin } = useAuth();
 
   const [isAdded, setIsAdded] = useState(false);
 
@@ -50,18 +52,20 @@ export default function ProductCard({ product, onSelect }) {
       className="relative bg-[#F5F5F7] rounded-[20px] sm:rounded-[26px] p-3.5 sm:p-6 flex flex-col justify-between group cursor-pointer h-full transition-colors duration-300"
     >
       {/* Heart Icon in Top-Right Corner (>= 44x44px Apple HIG tap target) */}
-      <button
-        type="button"
-        onClick={handleToggleHeart}
-        aria-label={wishlisted ? 'Hapus dari favorit' : 'Simpan ke favorit'}
-        className="absolute top-1.5 right-1.5 sm:top-2.5 sm:right-2.5 z-10 w-10 h-10 sm:w-11 sm:h-11 flex items-center justify-center text-[#6E6E73] hover:text-[#1D1D1F] transition-colors cursor-pointer"
-      >
-        <Heart
-          size={16}
-          strokeWidth={1.7}
-          className={wishlisted ? 'fill-[#FF3B30] text-[#FF3B30]' : ''}
-        />
-      </button>
+      {!isAdmin && (
+        <button
+          type="button"
+          onClick={handleToggleHeart}
+          aria-label={wishlisted ? 'Hapus dari favorit' : 'Simpan ke favorit'}
+          className="absolute top-1.5 right-1.5 sm:top-2.5 sm:right-2.5 z-10 w-10 h-10 sm:w-11 sm:h-11 flex items-center justify-center text-[#6E6E73] hover:text-[#1D1D1F] transition-colors cursor-pointer"
+        >
+          <Heart
+            size={16}
+            strokeWidth={1.7}
+            className={wishlisted ? 'fill-[#FF3B30] text-[#FF3B30]' : ''}
+          />
+        </button>
+      )}
 
       {/* Uniform-Height Transparent PNG Product Stage (clear of top-right Heart icon) */}
       <div className="h-32 sm:h-48 w-full flex items-center justify-center px-2 pt-7 pb-2 sm:px-3 sm:pt-8 sm:pb-4 overflow-hidden">
@@ -102,28 +106,34 @@ export default function ProductCard({ product, onSelect }) {
             {formatIDR(product.harga)}
           </span>
 
-          <button
-            type="button"
-            onClick={handleAdd}
-            disabled={outOfStock}
-            className={`shrink-0 h-[30px] sm:h-[36px] px-3 sm:px-4 rounded-[980px] text-[12px] sm:text-[13px] font-normal inline-flex items-center justify-center gap-1 transition-colors duration-300 cursor-pointer ${
-              outOfStock
-                ? 'bg-[#E5E5EA] text-[#6E6E73] cursor-not-allowed'
-                : isAdded
-                ? 'bg-[#1D1D1F] text-white'
-                : 'bg-[#0071E3] text-white hover:bg-[#0077ED]'
-            }`}
-            aria-label={outOfStock ? `${product.nama} stok habis` : `Beli ${product.nama}`}
-          >
-            {isAdded ? (
-              <>
-                <Check size={12} strokeWidth={2.2} />
-                <span>Masuk</span>
-              </>
-            ) : (
-              <span>{outOfStock ? 'Habis' : 'Beli'}</span>
-            )}
-          </button>
+          {!isAdmin ? (
+            <button
+              type="button"
+              onClick={handleAdd}
+              disabled={outOfStock}
+              className={`shrink-0 h-[30px] sm:h-[36px] px-3 sm:px-4 rounded-[980px] text-[12px] sm:text-[13px] font-normal inline-flex items-center justify-center gap-1 transition-colors duration-300 cursor-pointer ${
+                outOfStock
+                  ? 'bg-[#E5E5EA] text-[#6E6E73] cursor-not-allowed'
+                  : isAdded
+                  ? 'bg-[#1D1D1F] text-white'
+                  : 'bg-[#0071E3] text-white hover:bg-[#0077ED]'
+              }`}
+              aria-label={outOfStock ? `${product.nama} stok habis` : `Beli ${product.nama}`}
+            >
+              {isAdded ? (
+                <>
+                  <Check size={12} strokeWidth={2.2} />
+                  <span>Masuk</span>
+                </>
+              ) : (
+                <span>{outOfStock ? 'Habis' : 'Beli'}</span>
+              )}
+            </button>
+          ) : (
+            <span className="shrink-0 h-[30px] sm:h-[36px] px-3 rounded-[980px] text-[12px] font-medium bg-white/80 text-[#6E6E73] ring-1 ring-black/[0.06] inline-flex items-center justify-center">
+              Preview
+            </span>
+          )}
         </div>
       </div>
     </article>

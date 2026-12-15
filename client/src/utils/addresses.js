@@ -152,7 +152,7 @@ const API_URL = env.VITE_API_URL || '/api';
 
 function getToken() {
   try {
-    return localStorage.getItem('techcare_auth_token_v4');
+    return localStorage.getItem('techcare_auth_token_v4') || sessionStorage.getItem('techcare_auth_token_v4');
   } catch {
     return null;
   }

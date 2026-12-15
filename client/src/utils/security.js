@@ -97,3 +97,20 @@ export function isStrongPassword(password, email = '') {
   if (email && lower === String(email).trim().toLowerCase()) return false;
   return true;
 }
+
+export const AUTH_TOKEN_KEY = 'techcare_auth_token_v4';
+
+export function getStoredAuthToken() {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const persistent = localStorage.getItem(AUTH_TOKEN_KEY);
+      if (persistent) return persistent;
+    }
+    if (typeof sessionStorage !== 'undefined') {
+      return sessionStorage.getItem(AUTH_TOKEN_KEY) || '';
+    }
+  } catch {
+    // ignore storage access errors
+  }
+  return '';
+}

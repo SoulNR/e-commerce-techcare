@@ -1043,9 +1043,9 @@ export default function AdminDashboard({ onBackToShop, onViewOrder }) {
                 initial={{ opacity: 0, y: -8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0 }}
-                className="pointer-events-auto w-full max-w-md bg-[#1D1D1F]/95 backdrop-blur-xl text-white px-5 py-3.5 rounded-[16px] text-[13px] shadow-2xl flex items-center gap-2.5"
+                className="pointer-events-auto w-full max-w-md bg-white/80 backdrop-blur-2xl backdrop-saturate-150 text-[#1D1D1F] px-5 py-3.5 rounded-[18px] text-[13px] font-medium shadow-[0_12px_36px_rgba(0,0,0,0.12)] ring-1 ring-black/[0.08] flex items-center gap-2.5"
               >
-                <ShieldCheck size={16} className="text-[#30D158] shrink-0" />
+                <ShieldCheck size={16} className="text-[#1A7F37] shrink-0" />
                 <span>{feedback}</span>
               </motion.div>
             </div>

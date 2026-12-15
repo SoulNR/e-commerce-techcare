@@ -74,7 +74,7 @@ export function CartProvider({ children }) {
     setItems(mergedLocal);
 
     if (userId && API_MODE === 'api') {
-      const token = localStorage.getItem('techcare_auth_token_v4');
+      const token = localStorage.getItem('techcare_auth_token_v4') || sessionStorage.getItem('techcare_auth_token_v4');
       if (token) {
         fetch(`${API_URL}/auth/sync`, {
           headers: { Authorization: `Bearer ${token}` }
@@ -131,7 +131,7 @@ export function CartProvider({ children }) {
     if (skipNextSyncRef.current) {
       skipNextSyncRef.current = false;
     } else if (userId && API_MODE === 'api') {
-      const token = localStorage.getItem('techcare_auth_token_v4');
+      const token = localStorage.getItem('techcare_auth_token_v4') || sessionStorage.getItem('techcare_auth_token_v4');
       if (token) {
         syncTimer = setTimeout(() => {
           fetch(`${API_URL}/auth/sync`, {
@@ -154,6 +154,14 @@ export function CartProvider({ children }) {
 
   // Tambah item ke keranjang dengan dukungan warna, konfigurasi spec (RAM/SSD), dan pembatasan stok agregat per produk
   const addToCart = (product, jumlah = 1, warna = null, options = {}) => {
+    if (user?.role === 'admin') {
+      triggerHaptic('error');
+      setToast({
+        id: Date.now(),
+        message: 'Akun Administrator tidak dapat melakukan pembelian.'
+      });
+      return;
+    }
     const availableStock = Number.isFinite(Number(product.stok)) ? Math.max(0, Number(product.stok)) : 0;
     const requestedQty = Math.max(1, parseInt(jumlah, 10) || 1);
 

@@ -52,7 +52,7 @@ export function WishlistProvider({ children }) {
     setWishlistIds(mergedLocal);
 
     if (userId && API_MODE === 'api') {
-      const token = localStorage.getItem('techcare_auth_token_v4');
+      const token = localStorage.getItem('techcare_auth_token_v4') || sessionStorage.getItem('techcare_auth_token_v4');
       if (token) {
         fetch(`${API_URL}/auth/sync`, {
           headers: { Authorization: `Bearer ${token}` }
@@ -102,7 +102,7 @@ export function WishlistProvider({ children }) {
     }
 
     if (userId && API_MODE === 'api') {
-      const token = localStorage.getItem('techcare_auth_token_v4');
+      const token = localStorage.getItem('techcare_auth_token_v4') || sessionStorage.getItem('techcare_auth_token_v4');
       if (!token) return;
       const t = setTimeout(() => {
         fetch(`${API_URL}/auth/sync`, {

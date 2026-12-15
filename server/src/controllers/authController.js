@@ -145,10 +145,11 @@ exports.login = async (req, res) => {
       target: `${user.name} (${user.email})`
     });
 
+    const rememberMe = Boolean(req.body.rememberMe);
     const token = jwt.sign(
       { id: user.id, email: user.email, name: user.name, role: user.role },
       JWT_SECRET,
-      { expiresIn: '7d' }
+      { expiresIn: rememberMe ? '30d' : '1d' }
     );
 
     return res.json({
@@ -381,10 +382,11 @@ exports.firebaseLogin = async (req, res) => {
       target: `${user.name} (${provider})`
     });
 
+    const rememberMe = Boolean(req.body.rememberMe);
     const token = jwt.sign(
       { id: user.id, email: user.email, name: user.name, role: user.role },
       JWT_SECRET,
-      { expiresIn: '7d' }
+      { expiresIn: rememberMe ? '30d' : '1d' }
     );
 
     return res.json({

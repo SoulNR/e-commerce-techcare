@@ -31,14 +31,18 @@ export default function MenuOverlay({ isOpen, onClose, onNavigate, currentPage, 
   const items = [
     { label: 'Beranda', page: 'home', onClick: () => { onNavigate('home'); onClose(); } },
     { label: 'Katalog', page: 'shop', onClick: () => { onNavigate('shop'); onClose(); } },
-    { label: 'Pesanan', page: 'orders', onClick: () => { onNavigate('orders'); onClose(); } },
+    ...(!isAdmin ? [{ label: 'Pesanan', page: 'orders', onClick: () => { onNavigate('orders'); onClose(); } }] : []),
     { label: 'Jasa IT', page: 'about', onClick: () => { onNavigate('about'); onClose(); } },
     { label: 'Standar QC', page: 'learn', onClick: () => { onNavigate('learn'); onClose(); } },
-    {
-      label: wishlistCount > 0 ? `Favorit (${wishlistCount})` : 'Favorit',
-      page: 'wishlist',
-      onClick: () => { onClose(); setIsWishlistOpen(true); }
-    },
+    ...(!isAdmin
+      ? [
+          {
+            label: wishlistCount > 0 ? `Favorit (${wishlistCount})` : 'Favorit',
+            page: 'wishlist',
+            onClick: () => { onClose(); setIsWishlistOpen(true); }
+          }
+        ]
+      : []),
       ...(isAdmin
       ? [
           { label: 'Admin', page: 'admin', onClick: () => { onNavigate('admin'); onClose(); } },

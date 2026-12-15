@@ -9,7 +9,10 @@ export default function QcCertificatePage({ serial, onBack }) {
 
   useEffect(() => {
     let active = true;
-    const verifyUrl = `${window.location.origin}/qc/${encodeURIComponent(cert.serial)}`;
+    const publicOrigin = /localhost|127\.0\.0\.1/i.test(window.location.origin)
+      ? 'https://techcare.lippsrv.my.id'
+      : window.location.origin;
+    const verifyUrl = `${publicOrigin}/qc/${encodeURIComponent(cert.serial)}`;
     QRCode.toDataURL(verifyUrl, { width: 160, margin: 1 })
       .then((url) => {
         if (active) setQrUrl(url);
@@ -34,7 +37,14 @@ export default function QcCertificatePage({ serial, onBack }) {
           </button>
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() => {
+              const prevTitle = document.title;
+              document.title = `Sertifikat-QC-${cert.serial}`;
+              window.print();
+              setTimeout(() => {
+                document.title = prevTitle;
+              }, 800);
+            }}
             className="h-[38px] px-4 rounded-[980px] bg-[#0071E3] hover:bg-[#0077ED] text-white text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <Printer size={14} />
@@ -60,6 +70,7 @@ export default function QcCertificatePage({ serial, onBack }) {
               <div className="flex flex-col items-center shrink-0 bg-[#F5F5F7] p-2.5 rounded-2xl">
                 <img src={qrUrl} alt={`QR Verifikasi ${cert.serial}`} className="w-24 h-24 rounded-lg" />
                 <span className="text-[10px] text-[#6E6E73] mt-1 font-medium">Scan Verifikasi</span>
+                <span className="text-[9px] text-[#86868B] font-mono">/qc/{cert.serial}</span>
               </div>
             )}
           </div>

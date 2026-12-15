@@ -24,10 +24,10 @@ export default function PromoPage({ products, onSelectProduct, onExploreShop }) 
         
         {/* Header */}
         <div className="text-center max-w-2xl mx-auto space-y-3">
-          <span className="text-[11px] uppercase tracking-[0.24em] font-semibold text-red-600 bg-red-50 px-4 py-1.5 rounded-full border border-red-200 inline-block">
+          <span className="text-[11px] uppercase tracking-[0.24em] font-semibold text-[#D70015] bg-[#FF3B30]/10 px-4 py-1.5 rounded-full inline-block">
             Pusat Promo & Kupon Diskon
           </span>
-          <h1 className="font-serif text-3xl sm:text-5xl text-neutral-900 tracking-tight">
+          <h1 className="font-display font-semibold text-3xl sm:text-5xl text-[#1D1D1F] tracking-tight">
             Hemat Lebih Banyak untuk Perangkat IT Terbaik
           </h1>
           <p className="text-xs sm:text-sm text-neutral-500 font-light">
@@ -39,7 +39,7 @@ export default function PromoPage({ products, onSelectProduct, onExploreShop }) 
         <div className="space-y-6">
           <div className="flex items-center space-x-2">
             <Tag size={18} className="text-neutral-900" />
-            <h2 className="font-serif text-xl sm:text-2xl text-neutral-900">
+            <h2 className="font-display font-semibold text-xl sm:text-2xl text-[#1D1D1F]">
               Kupon Voucher Tersedia
             </h2>
           </div>
@@ -59,7 +59,7 @@ export default function PromoPage({ products, onSelectProduct, onExploreShop }) 
                   </div>
 
                   <div>
-                    <h3 className="font-serif text-lg font-bold text-neutral-900">
+                    <h3 className="font-display font-semibold text-lg text-[#1D1D1F]">
                       {voucher.name}
                     </h3>
                     <p className="text-xs text-neutral-500 mt-1 leading-relaxed">
@@ -90,11 +90,11 @@ export default function PromoPage({ products, onSelectProduct, onExploreShop }) 
         <div className="space-y-8 pt-6">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-neutral-200 pb-4">
             <div>
-              <div className="flex items-center space-x-2 text-red-600 text-xs font-bold uppercase tracking-wider mb-1">
+              <div className="flex items-center space-x-2 text-[#D70015] text-xs font-bold uppercase tracking-wider mb-1">
                 <Clock size={15} />
                 <span>PENAWARAN TERBATAS</span>
               </div>
-              <h2 className="font-serif text-2xl sm:text-3xl text-neutral-900">
+              <h2 className="font-display font-semibold text-2xl sm:text-3xl text-[#1D1D1F]">
                 Produk IT dengan Diskon Tertinggi
               </h2>
             </div>
@@ -115,7 +115,7 @@ export default function PromoPage({ products, onSelectProduct, onExploreShop }) 
                 className="bg-white rounded-4xl p-6 sm:p-7 border border-neutral-100 shadow-sm flex flex-col justify-between hover:shadow-lg transition-all relative group"
               >
                 {/* Discount Badge */}
-                <div className="absolute top-5 right-5 bg-red-600 text-white text-[10px] font-bold tracking-wider px-3 py-1 rounded-full shadow-sm">
+                <div className="absolute top-5 right-5 bg-[#D70015] text-white text-[10px] font-bold tracking-wider px-3 py-1 rounded-full shadow-sm">
                   HEMAT {p.discount_percentage}%
                 </div>
 
@@ -125,7 +125,7 @@ export default function PromoPage({ products, onSelectProduct, onExploreShop }) 
                   </span>
                   <h3
                     onClick={() => onSelectProduct(p)}
-                    className="font-serif text-lg font-bold text-neutral-900 cursor-pointer hover:opacity-75 transition-opacity"
+                    className="font-display font-semibold text-lg text-[#1D1D1F] cursor-pointer hover:opacity-75 transition-opacity"
                   >
                     {p.name}
                   </h3>

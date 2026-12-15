@@ -42,7 +42,7 @@ export const QC_CERTIFICATES = [
     batteryHealth: '91%',
     smartStatus: 'GOOD (98% Remaining Life)',
     testedAt: '2026-11-12',
-    technician: 'Rizky Pratama (Lead QC TechCare)',
+    technician: 'Tim QC Workshop Depok',
     points: QC_32_TEMPLATE.map((p) => ({ ...p, status: 'Lulus' }))
   },
   {
@@ -53,7 +53,7 @@ export const QC_CERTIFICATES = [
     batteryHealth: '93%',
     smartStatus: 'Verified (0 Bad Sectors)',
     testedAt: '2026-11-14',
-    technician: 'Dimas Saputra (Senior Apple Tech)',
+    technician: 'Tim QC Workshop Depok',
     points: QC_32_TEMPLATE.map((p) => ({ ...p, status: 'Lulus' }))
   }
 ];

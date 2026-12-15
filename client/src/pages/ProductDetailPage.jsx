@@ -25,7 +25,7 @@ import { useWishlist } from '../context/WishlistContext';
 
 export default function ProductDetailPage({ product, onBack, onDirectCheckout, onSelectProduct }) {
   const { addToCart } = useCart();
-  const { isGuest, openAuthModal } = useAuth();
+  const { isGuest, isAdmin, openAuthModal } = useAuth();
   const { isWishlisted, toggleWishlist } = useWishlist();
 
   const [selectedColor, setSelectedColor] = useState(
@@ -422,6 +422,12 @@ export default function ProductDetailPage({ product, onBack, onDirectCheckout, o
 
             {/* Quantity & Action Buttons */}
             <div ref={actionBtnRef} className="space-y-3 pt-2 border-t border-[#E2E7EE]">
+              {isAdmin ? (
+                <div className="p-3.5 rounded-2xl bg-[#F5F5F7] text-[13px] text-[#6E6E73] text-center">
+                  Mode Tinjauan Admin — Akun Administrator tidak dapat membeli produk.
+                </div>
+              ) : (
+              <>
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium text-[#6E6E73]">Jumlah</span>
                 <div className="inline-flex items-center border border-[#DCE2EA] rounded-full bg-[#F7F8FA]">
@@ -453,7 +459,6 @@ export default function ProductDetailPage({ product, onBack, onDirectCheckout, o
                   </button>
                 </div>
               </div>
-
               <div className="flex gap-2.5">
                 <button
                   type="button"
@@ -463,7 +468,7 @@ export default function ProductDetailPage({ product, onBack, onDirectCheckout, o
                     outOfStock
                       ? 'bg-[#ECEFF4] border-[#E2E7EE] text-[#8692A3] cursor-not-allowed'
                       : addedFeedback
-                      ? 'bg-emerald-600 border-emerald-600 text-white'
+                      ? 'bg-[#1D7F3E] border-[#1D7F3E] text-white'
                       : 'bg-[#F5F5F7] hover:bg-[#ECEFF4] border-[#DCE2EA] text-[#1D2129]'
                   }`}
                 >
@@ -496,6 +501,8 @@ export default function ProductDetailPage({ product, onBack, onDirectCheckout, o
                   ? 'Stok Sementara Habis'
                   : `Beli Sekarang • ${formatIDR(computedPrice * quantity)}`}
               </button>
+              </>
+              )}
             </div>
 
             {/* Description & Spec Details */}
@@ -633,7 +640,7 @@ export default function ProductDetailPage({ product, onBack, onDirectCheckout, o
 
       {/* Mobile Sticky Bottom Buy Bar (Apple Liquid Glass) */}
       <AnimatePresence>
-        {showStickyBar && (
+        {showStickyBar && !isAdmin && (
           <motion.div
             initial={{ y: 100 }}
             animate={{ y: 0 }}

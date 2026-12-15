@@ -4,7 +4,8 @@ import {
   verifyPassword,
   sanitizeText,
   isValidEmail,
-  isStrongPassword
+  isStrongPassword,
+  getStoredAuthToken
 } from '../utils/security';
 import { appendAuditLog } from '../utils/audit';
 import { triggerHaptic } from '../utils/haptics';
@@ -101,16 +102,51 @@ function toPublicUser(u) {
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => {
     try {
-      if (API_MODE === 'api' && !localStorage.getItem(STORAGE_KEY_TOKEN)) {
+      if (API_MODE === 'api' && !getStoredAuthToken()) {
         localStorage.removeItem(STORAGE_KEY_USER);
+        sessionStorage.removeItem(STORAGE_KEY_USER);
         return null;
       }
-      const stored = localStorage.getItem(STORAGE_KEY_USER);
+      const stored =
+        localStorage.getItem(STORAGE_KEY_USER) || sessionStorage.getItem(STORAGE_KEY_USER);
       return stored ? JSON.parse(stored) : null;
     } catch {
       return null;
     }
   });
+
+  const [rememberSession, setRememberSession] = useState(() => {
+    try {
+      return Boolean(localStorage.getItem(STORAGE_KEY_TOKEN) || localStorage.getItem(STORAGE_KEY_USER));
+    } catch {
+      return true;
+    }
+  });
+
+  const persistAuthToken = (token, remember) => {
+    try {
+      if (remember) {
+        localStorage.setItem(STORAGE_KEY_TOKEN, token);
+        sessionStorage.removeItem(STORAGE_KEY_TOKEN);
+      } else {
+        sessionStorage.setItem(STORAGE_KEY_TOKEN, token);
+        localStorage.removeItem(STORAGE_KEY_TOKEN);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const clearAuthStorage = () => {
+    try {
+      localStorage.removeItem(STORAGE_KEY_TOKEN);
+      localStorage.removeItem(STORAGE_KEY_USER);
+      sessionStorage.removeItem(STORAGE_KEY_TOKEN);
+      sessionStorage.removeItem(STORAGE_KEY_USER);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authModalTab, setAuthModalTab] = useState('login');
@@ -121,19 +157,27 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     try {
       if (user) {
-        localStorage.setItem(STORAGE_KEY_USER, JSON.stringify(user));
+        const serialized = JSON.stringify(user);
+        if (rememberSession) {
+          localStorage.setItem(STORAGE_KEY_USER, serialized);
+          sessionStorage.removeItem(STORAGE_KEY_USER);
+        } else {
+          sessionStorage.setItem(STORAGE_KEY_USER, serialized);
+          localStorage.removeItem(STORAGE_KEY_USER);
+        }
       } else {
         localStorage.removeItem(STORAGE_KEY_USER);
+        sessionStorage.removeItem(STORAGE_KEY_USER);
       }
     } catch (e) {
       console.error('Error saving user session:', e);
     }
-  }, [user]);
+  }, [user, rememberSession]);
 
   // Sinkronisasi sesi JWT bila berjalan dalam mode full-stack API
   useEffect(() => {
     if (API_MODE !== 'api') return;
-    const token = localStorage.getItem(STORAGE_KEY_TOKEN);
+    const token = getStoredAuthToken();
     if (!token) return;
 
     fetch(`${API_URL}/auth/me`, {
@@ -144,7 +188,7 @@ export function AuthProvider({ children }) {
         if (data?.success && data.user) {
           setUser(toPublicUser(data.user));
         } else {
-          localStorage.removeItem(STORAGE_KEY_TOKEN);
+          clearAuthStorage();
           setUser(null);
         }
       })
@@ -233,7 +277,7 @@ export function AuthProvider({ children }) {
     }
   };
 
-  const login = async (email, password, _rememberMe = false) => {
+  const login = async (email, password, rememberMe = false) => {
     const cleanEmail = sanitizeText(email, 190).toLowerCase();
     const cleanPass = String(password || '').trim();
 
@@ -271,7 +315,7 @@ export function AuthProvider({ children }) {
       const res = await fetch(`${API_URL}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: cleanEmail, password: cleanPass })
+        body: JSON.stringify({ email: cleanEmail, password: cleanPass, rememberMe: Boolean(rememberMe) })
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
@@ -283,7 +327,8 @@ export function AuthProvider({ children }) {
         });
         throw new Error(data.message || 'Email atau password tidak sesuai.');
       }
-      if (data.token) localStorage.setItem(STORAGE_KEY_TOKEN, data.token);
+      setRememberSession(Boolean(rememberMe));
+      if (data.token) persistAuthToken(data.token, Boolean(rememberMe));
       const sessionUser = toPublicUser(data.user);
       appendAuditLog({
         aksi: sessionUser.role === 'admin' ? 'ADMIN_LOGIN' : 'USER_LOGIN',
@@ -441,7 +486,7 @@ export function AuthProvider({ children }) {
       saveRegisteredUsers(list);
     }
     if (API_MODE === 'api') {
-      const token = localStorage.getItem(STORAGE_KEY_TOKEN);
+      const token = getStoredAuthToken();
       if (!token) {
         throw new Error('Sesi lama terdeteksi. Silakan keluar dan masuk ulang.');
       }
@@ -480,7 +525,7 @@ export function AuthProvider({ children }) {
     }
 
     if (API_MODE === 'api') {
-      const token = localStorage.getItem(STORAGE_KEY_TOKEN);
+      const token = getStoredAuthToken();
       if (!token) {
         throw new Error('Sesi kedaluwarsa. Silakan masuk ulang.');
       }
@@ -524,7 +569,7 @@ export function AuthProvider({ children }) {
         role: user.role || 'buyer'
       });
     }
-    localStorage.removeItem(STORAGE_KEY_TOKEN);
+    clearAuthStorage();
     setUser(null);
     setPendingRedirectAction(null);
   };
@@ -566,7 +611,7 @@ export function AuthProvider({ children }) {
   // === Admin User Management ===
   const getUsers = async () => {
     if (API_MODE === 'api') {
-      const token = localStorage.getItem(STORAGE_KEY_TOKEN);
+      const token = getStoredAuthToken();
       const res = await fetch(`${API_URL}/admin/users`, {
         headers: { Authorization: `Bearer ${token}` }
       });
@@ -585,7 +630,7 @@ export function AuthProvider({ children }) {
     }
 
     if (API_MODE === 'api') {
-      const token = localStorage.getItem(STORAGE_KEY_TOKEN);
+      const token = getStoredAuthToken();
       const res = await fetch(`${API_URL}/admin/users/${userId}/role`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -619,7 +664,7 @@ export function AuthProvider({ children }) {
     }
     if (API_MODE === 'api') {
       try {
-        const token = localStorage.getItem(STORAGE_KEY_TOKEN);
+        const token = getStoredAuthToken();
         const res = await fetch(`${API_URL}/admin/users/${userId}`, {
           method: 'DELETE',
           headers: { Authorization: `Bearer ${token}` }
@@ -644,7 +689,7 @@ export function AuthProvider({ children }) {
     }
     if (API_MODE === 'api') {
       try {
-        const token = localStorage.getItem(STORAGE_KEY_TOKEN);
+        const token = getStoredAuthToken();
         const res = await fetch(`${API_URL}/auth/account`, {
           method: 'DELETE',
           headers: { Authorization: `Bearer ${token}` }
@@ -660,8 +705,7 @@ export function AuthProvider({ children }) {
       const remaining = getRegisteredUsers().filter((u) => String(u.id) !== String(user.id));
       saveRegisteredUsers(remaining);
     }
-    localStorage.removeItem(STORAGE_KEY_TOKEN);
-    localStorage.removeItem(STORAGE_KEY_USER);
+    clearAuthStorage();
     setUser(null);
     return { success: true };
   };
@@ -887,12 +931,14 @@ export function AuthProvider({ children }) {
         <div
           role="status"
           aria-live="polite"
-          className="fixed top-20 left-1/2 -translate-x-1/2 z-[70] flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#1D1D1F]/95 backdrop-blur-md text-white text-[13px] font-medium shadow-xl whitespace-nowrap animate-fade-in"
+          className="fixed top-16 sm:top-20 inset-x-3 z-[70] pointer-events-none flex justify-center"
         >
-          <span className="w-5 h-5 rounded-full bg-[#34C759] text-white flex items-center justify-center shrink-0 text-[11px] font-bold">
-            ✓
-          </span>
-          <span>{authSuccessToast}</span>
+          <div className="pointer-events-auto inline-flex items-center gap-2.5 px-4 py-2 rounded-full bg-white/80 backdrop-blur-2xl backdrop-saturate-150 text-[#1D1D1F] text-[13px] font-medium shadow-[0_12px_36px_rgba(0,0,0,0.12)] ring-1 ring-black/[0.08] max-w-full sm:max-w-md animate-fade-in">
+            <span className="w-5 h-5 rounded-full bg-[#34C759] text-white flex items-center justify-center shrink-0 text-[11px] font-bold">
+              ✓
+            </span>
+            <span className="truncate">{authSuccessToast}</span>
+          </div>
         </div>
       )}
     </AuthContext.Provider>
