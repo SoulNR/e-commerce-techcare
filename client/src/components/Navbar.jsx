@@ -163,7 +163,7 @@ export default function Navbar({ onNavigate, onQuickSearch, currentPage }) {
               )}
             </button>
 
-            {isAdmin ? (
+            {isAdmin && (
               <button
                 type="button"
                 onClick={() => handleLinkClick('admin')}
@@ -176,16 +176,19 @@ export default function Navbar({ onNavigate, onQuickSearch, currentPage }) {
                 <SlidersHorizontal size={14} strokeWidth={1.7} />
                 <span>Admin</span>
               </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => (isGuest ? openAuthModal('login') : onNavigate('account'))}
-                className="hidden md:inline-flex items-center gap-1.5 px-2 h-8 text-[12px] tracking-[-0.01em] text-[#1D1D1F]/80 hover:text-[#1D1D1F] transition-colors cursor-pointer"
-              >
-                <User size={14} strokeWidth={1.7} />
-                <span className="max-w-[84px] truncate">{isGuest ? 'Masuk' : 'Akun'}</span>
-              </button>
             )}
+            <button
+              type="button"
+              onClick={() => (isGuest ? openAuthModal('login') : onNavigate('account'))}
+              className={`hidden md:inline-flex items-center gap-1.5 px-2 h-8 text-[12px] tracking-[-0.01em] transition-colors cursor-pointer ${
+                currentPage === 'account'
+                  ? 'text-[#0071E3] font-medium'
+                  : 'text-[#1D1D1F]/80 hover:text-[#1D1D1F]'
+              }`}
+            >
+              <User size={14} strokeWidth={1.7} />
+              <span className="max-w-[84px] truncate">{isGuest ? 'Masuk' : 'Akun'}</span>
+            </button>
 
             {/* Bag Icon (Buyers & Guests only — hidden for Admin) */}
             {!isAdmin && (
