@@ -1135,7 +1135,9 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
               <div className="py-2.5 flex justify-between gap-4">
                 <dt className="text-[#6E6E73] shrink-0">WhatsApp</dt>
                 <dd className="text-[#1D1D1F] text-right tabular-nums">
-                  {maskPhone(order.customer?.telepon)}
+                  {isOwnerOrAdmin
+                    ? (order.customer?.whatsapp || order.customer?.telepon || '-')
+                    : maskPhone(order.customer?.whatsapp || order.customer?.telepon)}
                 </dd>
               </div>
               <div className="py-2.5 flex justify-between gap-4">
