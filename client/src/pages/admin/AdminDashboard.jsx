@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import writeXlsxFile from 'write-excel-file/browser';
+import AuthProofImg from '../../components/AuthProofImg';
 import {
   Plus,
   Tag,
@@ -2219,7 +2220,7 @@ export default function AdminDashboard({ onBackToShop, onViewOrder }) {
                   {detailOrderModal.paymentProofUrl && (
                     <div className="p-3.5 rounded-2xl bg-[#F5F5F7] flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
-                        <img
+                        <AuthProofImg
                           src={detailOrderModal.paymentProofUrl}
                           alt="Bukti bayar"
                           className="w-12 h-12 rounded-xl object-cover bg-white shrink-0"
@@ -2580,7 +2581,7 @@ export default function AdminDashboard({ onBackToShop, onViewOrder }) {
                   </button>
                 </div>
                 <div className="bg-[#F7F8FA] rounded-[20px] p-3 ring-1 ring-black/[0.06] text-center">
-                  <img
+                  <AuthProofImg
                     src={previewProofModal.paymentProofUrl}
                     alt="Bukti Pembayaran"
                     className="max-h-72 mx-auto rounded-xl object-contain"

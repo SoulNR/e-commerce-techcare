@@ -49,7 +49,7 @@ function setStored(key, val) {
   }
 }
 
-function getAuthHeaders() {
+export function getAuthHeaders() {
   const token = getStoredAuthToken();
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
@@ -63,6 +63,70 @@ function getCurrentSessionRole() {
   } catch {
     return '';
   }
+}
+
+function buildServerTrackingHistory(o, statusKey) {
+  if (Array.isArray(o.trackingHistory) && o.trackingHistory.length > 0) return o.trackingHistory;
+  const history = [];
+  const createdAt = o.created_at || new Date().toISOString();
+  const updatedAt = o.updated_at || createdAt;
+  history.push({
+    waktu: createdAt,
+    status: 'Pesanan Dibuat',
+    lokasi: 'Online Store TECHCARE',
+    keterangan: `Pesanan #${o.order_number} dibuat. Menunggu pembayaran.`
+  });
+  if (o.payment_proof_url) {
+    history.unshift({
+      waktu: updatedAt,
+      status: 'Bukti Pembayaran Diunggah',
+      lokasi: 'Online Store TECHCARE',
+      keterangan: o.payment_notes
+        ? `Bukti pembayaran diterima (${o.payment_notes}).`
+        : 'Bukti pembayaran telah diunggah oleh pembeli.'
+    });
+  }
+  if (o.payment_status === 'paid') {
+    history.unshift({
+      waktu: o.paid_at || updatedAt,
+      status: 'Pembayaran Disetujui',
+      lokasi: 'Finance TECHCARE',
+      keterangan: 'Pembayaran terverifikasi lunas oleh Admin TECHCARE.'
+    });
+  }
+  if (statusKey === 'processing' || statusKey === 'shipped' || statusKey === 'completed') {
+    history.unshift({
+      waktu: updatedAt,
+      status: 'Dikemas & QC 32 Titik',
+      lokasi: 'Workshop Depok',
+      keterangan: 'Unit sedang disiapkan dan dicek ulang oleh teknisi QC.'
+    });
+  }
+  if (statusKey === 'shipped' || statusKey === 'completed') {
+    history.unshift({
+      waktu: updatedAt,
+      status: 'Pesanan Dikirim',
+      lokasi: o.courier || 'Ekspedisi',
+      keterangan: o.tracking_number ? `No. Resi: ${o.tracking_number}` : 'Paket sedang dalam perjalanan.'
+    });
+  }
+  if (statusKey === 'completed') {
+    history.unshift({
+      waktu: updatedAt,
+      status: 'Pesanan Selesai',
+      lokasi: o.shipping_city || 'Alamat Penerima',
+      keterangan: 'Pesanan telah diterima dengan baik. Garansi toko aktif.'
+    });
+  }
+  if (statusKey === 'cancelled') {
+    history.unshift({
+      waktu: updatedAt,
+      status: 'Pesanan Dibatalkan',
+      lokasi: 'Online Store TECHCARE',
+      keterangan: 'Pesanan dibatalkan dan stok produk dikembalikan.'
+    });
+  }
+  return history;
 }
 
 function mapServerOrder(o) {
@@ -102,7 +166,7 @@ function mapServerOrder(o) {
     paymentDeadline: o.payment_deadline || getPaymentDeadline(o.created_at),
     statusKey,
     status: ORDER_STATUS_MAP[statusKey] || rawOrderStatus,
-    trackingHistory: Array.isArray(o.trackingHistory) ? o.trackingHistory : []
+    trackingHistory: buildServerTrackingHistory(o, statusKey)
   };
 }
 

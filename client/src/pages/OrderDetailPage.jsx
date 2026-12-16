@@ -24,7 +24,8 @@ import {
   confirmOrderReceived,
   cancelOrder,
   verifyOrderPayment,
-  updateOrderStatus
+  updateOrderStatus,
+  getAuthHeaders
 } from '../services/api';
 import { hasPaymentProof, getWarrantyDeadline } from '../utils/format.js';
 import { useAuth } from '../context/AuthContext';
@@ -80,6 +81,7 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
   const [confirming, setConfirming] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [zoomProofUrl, setZoomProofUrl] = useState('');
+  const [resolvedProofUrl, setResolvedProofUrl] = useState('');
   const [countdown, setCountdown] = useState(null);
   const [replacingProof, setReplacingProof] = useState(false);
   const [showReviewBox, setShowReviewBox] = useState(false);
@@ -109,6 +111,34 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
   useEffect(() => {
     if (orderNumber) loadOrder();
   }, [orderNumber]);
+
+  useEffect(() => {
+    const rawUrl = order?.paymentProofUrl || '';
+    if (!rawUrl) {
+      setResolvedProofUrl('');
+      return undefined;
+    }
+    if (!rawUrl.startsWith('/api/')) {
+      setResolvedProofUrl(rawUrl);
+      return undefined;
+    }
+    let active = true;
+    let objUrl = '';
+    fetch(rawUrl, { headers: getAuthHeaders() })
+      .then((res) => (res.ok ? res.blob() : null))
+      .then((blob) => {
+        if (!active || !blob) return;
+        objUrl = URL.createObjectURL(blob);
+        setResolvedProofUrl(objUrl);
+      })
+      .catch(() => {
+        if (active) setResolvedProofUrl('');
+      });
+    return () => {
+      active = false;
+      if (objUrl) URL.revokeObjectURL(objUrl);
+    };
+  }, [order?.paymentProofUrl]);
 
   const proofExists = hasPaymentProof(order);
 
@@ -793,7 +823,7 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
               {order.paymentProofUrl && !proofPreview && (
                 <div className="bg-[#F5F5F7] rounded-[16px] p-4 text-center space-y-2">
                   <img
-                    src={order.paymentProofUrl}
+                    src={resolvedProofUrl || order.paymentProofUrl}
                     alt="Bukti pembayaran terunggah"
                     className="max-h-36 mx-auto rounded-xl object-contain"
                   />
@@ -862,15 +892,19 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
                 {order.paymentProofUrl && (
                   <button
                     type="button"
-                    onClick={() => setZoomProofUrl(order.paymentProofUrl)}
+                    onClick={() => setZoomProofUrl(resolvedProofUrl || order.paymentProofUrl)}
                     className="w-full bg-[#F5F5F7] hover:bg-[#ECECF0] rounded-[16px] p-4 text-center transition-colors cursor-zoom-in group"
                     aria-label="Perbesar bukti pembayaran"
                   >
-                    <img
-                      src={order.paymentProofUrl}
-                      alt="Bukti pembayaran terunggah"
-                      className="max-h-48 mx-auto rounded-xl object-contain"
-                    />
+                    {resolvedProofUrl ? (
+                      <img
+                        src={resolvedProofUrl}
+                        alt="Bukti pembayaran terunggah"
+                        className="max-h-48 mx-auto rounded-xl object-contain"
+                      />
+                    ) : (
+                      <p className="text-[12px] text-[#6E6E73] py-4">Memuat pratinjau bukti pembayaran...</p>
+                    )}
                     <span className="mt-2.5 inline-flex items-center gap-1.5 text-[12px] font-medium text-[#0071E3] group-hover:underline">
                       <ZoomIn size={14} />
                       <span>Ketuk untuk memperbesar bukti</span>
@@ -1183,8 +1217,8 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
           </section>
         )}
 
-        {/* Sticky Action Bar */}
-        <div className="sticky bottom-16 md:bottom-4 z-30 bg-white/95 backdrop-blur-xl rounded-[20px] p-3 shadow-lg ring-1 ring-black/[0.06] flex flex-wrap items-center justify-between gap-2 print:hidden">
+        {/* Bottom Action Bar */}
+        <div className="bg-white rounded-[22px] p-4 shadow-[0_1px_3px_rgba(0,0,0,0.04)] ring-1 ring-black/[0.05] flex flex-wrap items-center justify-between gap-2 print:hidden">
           {isAdmin ? (
             <span className="h-[34px] px-3 rounded-[980px] bg-[#F5F5F7] text-[#6E6E73] text-[12px] font-medium inline-flex items-center">
               Mode Tinjauan Admin
