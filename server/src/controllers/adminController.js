@@ -95,7 +95,7 @@ exports.getOrders = async (req, res) => {
     if (orders.length > 0) {
       const orderIds = orders.map((o) => o.id);
       const [itemRows] = await pool.query(
-        'SELECT order_id, product_id, product_name, variant_name, quantity, unit_price, subtotal FROM order_items WHERE order_id IN (?)',
+        'SELECT order_id, product_id, product_name, quantity, product_price, subtotal FROM order_items WHERE order_id IN (?)',
         [orderIds]
       );
       for (const it of itemRows) {
@@ -103,9 +103,9 @@ exports.getOrders = async (req, res) => {
         itemsByOrderId.get(it.order_id).push({
           id: it.product_id,
           nama: it.product_name,
-          varian: it.variant_name || '',
+          varian: '',
           jumlah: Number(it.quantity || 1),
-          harga: Number(it.unit_price || 0),
+          harga: Number(it.product_price || 0),
           subtotal: Number(it.subtotal || 0)
         });
       }
@@ -208,7 +208,7 @@ exports.updateOrderStatus = async (req, res) => {
   try {
     await connection.beginTransaction();
     const { id } = req.params;
-    const { order_status } = req.body;
+    const order_status = req.body.order_status || req.body.status;
     const courier = req.body.courier !== undefined ? sanitizeText(req.body.courier, 100) : undefined;
     const tracking_number =
       req.body.tracking_number !== undefined ? sanitizeText(req.body.tracking_number, 80) : undefined;
