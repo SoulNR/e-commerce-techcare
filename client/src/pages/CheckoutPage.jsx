@@ -381,55 +381,63 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
     setSubmitError('');
     setActionStatus('processing');
 
-    const payload = {
-      customer: {
-        nama: name,
-        email,
-        telepon: phone,
-        alamat: address,
-        kota: city,
-        kodePos: postalCode
-      },
-      items,
-      subtotal,
-      diskon: discountAmount,
-      kodeDiskon: appliedVoucher ? appliedVoucher.kode : null,
-      ongkir: selectedCourier.cost,
-      uniqueCode,
-      totalWeightGram,
-      shippingZone: selectedZone.label.split(' (')[0],
-      shippingZoneId: zoneId,
-      shippingNotes: addressNotes || '',
-      courierId: selectedCourier.id,
-      kurir: `${selectedCourier.label} (${selectedCourier.eta})`,
-      total: finalTotal,
-      paymentMethodKey: paymentMethod === 'qris' ? 'qris' : 'bank_transfer',
-      metodeBayar: paymentMethodLabel,
-      paymentProofUrl: proofPreview,
-      paymentNotes
-    };
+    try {
+      const payload = {
+        customer: {
+          nama: name,
+          email,
+          telepon: phone,
+          alamat: address,
+          kota: city,
+          kodePos: postalCode
+        },
+        items,
+        subtotal,
+        diskon: discountAmount,
+        kodeDiskon: appliedVoucher ? appliedVoucher.kode : null,
+        ongkir: selectedCourier.cost,
+        uniqueCode,
+        totalWeightGram,
+        shippingZone: selectedZone.label.split(' (')[0],
+        shippingZoneId: zoneId,
+        shippingNotes: '',
+        courierId: selectedCourier.id,
+        kurir: `${selectedCourier.label} (${selectedCourier.eta})`,
+        total: finalTotal,
+        paymentMethodKey: paymentMethod === 'qris' ? 'qris' : 'bank_transfer',
+        metodeBayar: paymentMethodLabel,
+        paymentProofUrl: proofPreview,
+        paymentNotes
+      };
 
-    const res = await createOrder(payload);
+      const res = await createOrder(payload);
 
-    if (res.success) {
-      triggerHaptic('success');
-      setActionStatus('success');
-      setCompletedOrder(res.data);
-      clearCart();
-      setTimeout(() => {
-        setCurrentStep(3);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      }, 300);
-    } else {
+      if (res.success) {
+        triggerHaptic('success');
+        setActionStatus('success');
+        setCompletedOrder(res.data);
+        clearCart();
+        setTimeout(() => {
+          setCurrentStep(3);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }, 300);
+      } else {
+        triggerHaptic('error');
+        setActionStatus('idle');
+        const errMsg = res.error || 'Gagal memproses pesanan. Periksa kembali keranjang Anda.';
+        setSubmitError(errMsg);
+        showCheckoutToast(errMsg);
+        setTimeout(() => {
+          const errEl = document.getElementById('checkout-submit-error');
+          if (errEl) errEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 60);
+      }
+    } catch (err) {
       triggerHaptic('error');
       setActionStatus('idle');
-      const errMsg = res.error || 'Gagal memproses pesanan. Periksa kembali keranjang Anda.';
+      const errMsg = err?.message || 'Terjadi kesalahan saat memproses pesanan. Coba lagi.';
       setSubmitError(errMsg);
       showCheckoutToast(errMsg);
-      setTimeout(() => {
-        const errEl = document.getElementById('checkout-submit-error');
-        if (errEl) errEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }, 60);
     }
   };
 
