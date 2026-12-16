@@ -1218,9 +1218,9 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
         )}
 
         {/* Bottom Action Bar */}
-        <div className="bg-white rounded-[22px] p-4 shadow-[0_1px_3px_rgba(0,0,0,0.04)] ring-1 ring-black/[0.05] flex flex-wrap items-center justify-between gap-2 print:hidden">
+        <div className="bg-white rounded-[22px] p-4 shadow-[0_1px_3px_rgba(0,0,0,0.04)] ring-1 ring-black/[0.05] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 print:hidden">
           {isAdmin ? (
-            <span className="h-[34px] px-3 rounded-[980px] bg-[#F5F5F7] text-[#6E6E73] text-[12px] font-medium inline-flex items-center">
+            <span className="h-[36px] px-3.5 rounded-[980px] bg-[#F5F5F7] text-[#6E6E73] text-[12px] font-medium inline-flex items-center justify-center sm:justify-start">
               Mode Tinjauan Admin
             </span>
           ) : (
@@ -1228,36 +1228,36 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
               href={`https://wa.me/6285890673568?text=${encodeURIComponent(`Halo TechCare, saya ingin menanyakan pesanan ${order.nomorPesanan}`)}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="h-[38px] px-4 rounded-[980px] bg-[#F5F5F7] hover:bg-[#E8E8ED] text-[#1D1D1F] text-[13px] font-medium inline-flex items-center justify-center"
+              className="w-full sm:w-auto h-[40px] px-4 rounded-[980px] bg-[#F5F5F7] hover:bg-[#E8E8ED] text-[#1D1D1F] text-[13px] font-medium inline-flex items-center justify-center transition-colors"
             >
               Hubungi penjual
             </a>
           )}
-          <div className="flex items-center gap-2 ml-auto">
+          <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto sm:ml-auto">
             {!isAdmin && order.statusKey === 'completed' && (
               <button
                 type="button"
                 onClick={() => setShowReviewBox((p) => !p)}
-                className="h-[38px] px-4 rounded-[980px] bg-[#F5F5F7] hover:bg-[#E8E8ED] text-[#1D1D1F] text-[13px] font-medium cursor-pointer"
+                className="col-span-2 sm:col-span-1 h-[40px] px-4 rounded-[980px] bg-[#F5F5F7] hover:bg-[#E8E8ED] text-[#1D1D1F] text-[13px] font-medium inline-flex items-center justify-center cursor-pointer transition-colors"
               >
                 {reviewSaved ? 'Ulasan terkirim' : 'Tulis ulasan'}
               </button>
             )}
+            <a
+              href="/qc/TC-QC-X1C9-001"
+              className={`${isAdmin ? 'col-span-2 sm:col-span-1' : ''} h-[40px] px-4 rounded-[980px] bg-[#F5F5F7] hover:bg-[#E8E8ED] text-[#1D1D1F] text-[13px] font-medium inline-flex items-center justify-center text-center whitespace-nowrap transition-colors`}
+            >
+              Lihat Sertifikat QC
+            </a>
             {!isAdmin && (
               <button
                 type="button"
                 onClick={onBackToShop}
-                className="h-[38px] px-4 rounded-[980px] bg-[#0071E3] hover:bg-[#0077ED] text-white text-[13px] font-medium cursor-pointer"
+                className="h-[40px] px-5 rounded-[980px] bg-[#0071E3] hover:bg-[#0077ED] text-white text-[13px] font-medium inline-flex items-center justify-center whitespace-nowrap cursor-pointer transition-colors"
               >
                 Beli lagi
               </button>
             )}
-            <a
-              href="/qc/TC-QC-X1C9-001"
-              className="h-[38px] px-4 rounded-[980px] bg-[#F5F5F7] hover:bg-[#E8E8ED] text-[#1D1D1F] text-[13px] font-medium inline-flex items-center"
-            >
-              Lihat Sertifikat QC
-            </a>
           </div>
         </div>
       </div>
