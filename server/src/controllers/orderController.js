@@ -320,6 +320,25 @@ exports.createOrder = async (req, res) => {
   }
 };
 
+function maskEmailValue(email = '') {
+  const s = String(email || '').trim();
+  const at = s.indexOf('@');
+  if (at <= 1) return '***';
+  return `${s.slice(0, 2)}***${s.slice(at)}`;
+}
+
+function maskPhoneValue(phone = '') {
+  const d = String(phone || '').replace(/\D/g, '');
+  if (d.length < 6) return '••••••';
+  return `${d.slice(0, 4)}••••${d.slice(-3)}`;
+}
+
+function maskNameValue(name = '') {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'Pelanggan';
+  return parts.map((p) => (p.length <= 2 ? `${p[0]}*` : `${p.slice(0, 2)}***`)).join(' ');
+}
+
 exports.getOrderByNumber = async (req, res) => {
   try {
     const orderNumber = sanitizeText(req.params.orderNumber, 60);
@@ -329,24 +348,17 @@ exports.getOrderByNumber = async (req, res) => {
       SELECT o.*, u.name AS user_account_name
       FROM orders o
       LEFT JOIN users u ON o.user_id = u.id
-      WHERE o.order_number = ?
+      WHERE o.order_number = ? OR o.tracking_number = ?
+      LIMIT 1
     `,
-      [orderNumber]
+      [orderNumber, orderNumber]
     );
 
     if (orders.length === 0) {
-      return res.status(404).json({ success: false, message: 'Pesanan tidak ditemukan.' });
+      return res.status(404).json({ success: false, message: 'Pesanan atau nomor resi tidak ditemukan.' });
     }
 
     const order = orders[0];
-
-    if (!canAccessOrder(order, req, req.query.email)) {
-      return res.status(403).json({
-        success: false,
-        message: 'Akses ditolak: Anda tidak memiliki izin melihat rincian pesanan ini.'
-      });
-    }
-
     const [items] = await pool.query(
       `
       SELECT oi.*, p.image_url, p.slug
@@ -356,6 +368,50 @@ exports.getOrderByNumber = async (req, res) => {
     `,
       [order.id]
     );
+
+    if (!canAccessOrder(order, req, req.query.email)) {
+      return res.json({
+        success: true,
+        order: {
+          id: order.id,
+          is_public_tracking: true,
+          order_number: order.order_number,
+          created_at: order.created_at,
+          updated_at: order.updated_at,
+          customer_name: maskNameValue(order.customer_name),
+          customer_email: maskEmailValue(order.customer_email),
+          customer_phone: maskPhoneValue(order.customer_phone),
+          shipping_address: 'Alamat lengkap disembunyikan demi privasi — masuk ke akun untuk melihat.',
+          shipping_city: order.shipping_city,
+          shipping_postal_code: '',
+          shipping_zone: order.shipping_zone,
+          courier: order.courier,
+          tracking_number: order.tracking_number,
+          total_weight_gram: order.total_weight_gram,
+          subtotal: order.subtotal,
+          discount_amount: order.discount_amount,
+          shipping_cost: order.shipping_cost,
+          unique_code: order.unique_code,
+          total_amount: order.total_amount,
+          payment_method: order.payment_method,
+          payment_status: order.payment_status,
+          order_status: order.order_status,
+          payment_proof_url: null,
+          payment_notes: null,
+          payment_deadline: order.payment_deadline,
+          paid_at: order.paid_at,
+          items: items.map((it) => ({
+            product_id: it.product_id,
+            product_name: it.product_name,
+            quantity: it.quantity,
+            product_price: it.product_price,
+            subtotal: it.subtotal,
+            image_url: it.image_url,
+            slug: it.slug
+          }))
+        }
+      });
+    }
 
     order.items = items;
     if (order.payment_proof_url) {
