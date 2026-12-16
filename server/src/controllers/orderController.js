@@ -159,7 +159,7 @@ exports.createOrder = async (req, res) => {
     const aggregatedMap = new Map();
     for (const item of items) {
       const productId = Number(item.id);
-      const qty = Number(item.quantity);
+      const qty = Number(item.quantity ?? item.jumlah);
       if (!isPositiveInt(productId, 1000000000) || !isPositiveInt(qty, 50)) {
         await connection.rollback();
         return res.status(400).json({
@@ -248,6 +248,10 @@ exports.createOrder = async (req, res) => {
     const order_number = generateOrderNumber();
     const chosenMethod = payment_method === 'qris' ? 'qris' : 'bank_transfer';
     const payment_deadline = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const rawProof = typeof req.body.payment_proof_url === 'string' ? req.body.payment_proof_url.trim() : '';
+    const validProof = /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(rawProof) && rawProof.length <= 6 * 1024 * 1024 ? rawProof : null;
+    const payment_notes = sanitizeText(req.body.payment_notes, 250) || null;
+    const initialStatus = validProof ? 'awaiting_verification' : 'pending';
 
     const [orderResult] = await connection.query(
       `
@@ -255,8 +259,8 @@ exports.createOrder = async (req, res) => {
         order_number, user_id, customer_name, customer_email, customer_phone,
         shipping_address, shipping_city, shipping_postal_code, shipping_zone, shipping_notes,
         courier, total_weight_gram, subtotal, discount_amount, shipping_cost, unique_code,
-        total_amount, payment_method, payment_status, order_status, payment_deadline
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'pending', ?)
+        total_amount, payment_method, payment_status, order_status, payment_proof_url, payment_notes, payment_deadline
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
       [
         order_number,
@@ -277,6 +281,10 @@ exports.createOrder = async (req, res) => {
         unique_code,
         total_amount,
         chosenMethod,
+        initialStatus,
+        initialStatus,
+        validProof,
+        payment_notes,
         payment_deadline
       ]
     );

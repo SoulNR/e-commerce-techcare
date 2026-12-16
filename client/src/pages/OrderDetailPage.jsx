@@ -727,7 +727,7 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
                 <div className="text-center space-y-3 pt-1">
                   <div className="max-w-[200px] mx-auto bg-[#F5F5F7] p-3 rounded-[18px]">
                     <img
-                      src="/images/qris-techcare.svg"
+                      src="/images/qris-blu-static.jpg"
                       alt="QRIS TechCare"
                       className="w-full h-auto object-contain rounded-xl"
                     />
@@ -736,8 +736,8 @@ export default function OrderDetailPage({ orderNumber, onBackToOrders, onBackToS
                     Scan QRIS sebesar <strong className="text-[#1D1D1F]">{formatIDR(order.total)}</strong>.
                   </p>
                   <a
-                    href="/images/qris-techcare.svg"
-                    download={`QRIS-TechCare-${order.nomorPesanan}.svg`}
+                    href="/images/qris-blu-static.jpg"
+                    download={`QRIS-TechCare-${order.nomorPesanan}.jpg`}
                     className="inline-flex items-center gap-1.5 h-[34px] px-4 rounded-[980px] bg-[#F5F5F7] hover:bg-[#E8E8ED] text-[12px] font-medium text-[#1D1D1F] transition-colors"
                   >
                     <Download size={13} strokeWidth={1.8} />

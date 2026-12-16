@@ -65,6 +65,14 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
   const [zoneId, setZoneId] = useState('jabodetabek');
   const [selectedCourierId, setSelectedCourierId] = useState('jne_reg');
   const [errors, setErrors] = useState({});
+  const [checkoutToast, setCheckoutToast] = useState('');
+  const toastTimerRef = useRef(null);
+
+  const showCheckoutToast = (msg) => {
+    setCheckoutToast(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setCheckoutToast(''), 4200);
+  };
 
   const [savedAddresses, setSavedAddresses] = useState(() => loadSavedAddresses(user?.id));
   const [selectedAddressId, setSelectedAddressId] = useState(null);
@@ -191,7 +199,18 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
       errs.address = 'Alamat lengkap pengiriman wajib diisi.';
     if (!city.trim()) errs.city = 'Kota / Kabupaten tujuan wajib diisi.';
     setErrors(errs);
-    return Object.keys(errs).length === 0;
+    const firstKey = Object.keys(errs)[0];
+    if (firstKey) {
+      triggerHaptic('error');
+      showCheckoutToast(errs[firstKey]);
+      const el = document.getElementById(`checkout-field-${firstKey}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        setTimeout(() => el.focus({ preventScroll: true }), 220);
+      }
+      return false;
+    }
+    return true;
   };
 
   const handleNextStep1 = async (e) => {
@@ -379,6 +398,9 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
       uniqueCode,
       totalWeightGram,
       shippingZone: selectedZone.label.split(' (')[0],
+      shippingZoneId: zoneId,
+      shippingNotes: addressNotes || '',
+      courierId: selectedCourier.id,
       kurir: `${selectedCourier.label} (${selectedCourier.eta})`,
       total: finalTotal,
       paymentMethodKey: paymentMethod === 'qris' ? 'qris' : 'bank_transfer',
@@ -401,7 +423,13 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
     } else {
       triggerHaptic('error');
       setActionStatus('idle');
-      setSubmitError(res.error || 'Gagal memproses pesanan. Periksa kembali keranjang Anda.');
+      const errMsg = res.error || 'Gagal memproses pesanan. Periksa kembali keranjang Anda.';
+      setSubmitError(errMsg);
+      showCheckoutToast(errMsg);
+      setTimeout(() => {
+        const errEl = document.getElementById('checkout-submit-error');
+        if (errEl) errEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 60);
     }
   };
 
@@ -514,6 +542,19 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
 
   return (
     <div className="bg-white text-[#1D1D1F] pb-16">
+      <AnimatePresence>
+        {checkoutToast && (
+          <motion.div
+            initial={{ opacity: 0, y: -16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -16 }}
+            className="fixed top-4 left-1/2 -translate-x-1/2 z-[120] max-w-[92vw] sm:max-w-md px-4 py-2.5 rounded-full bg-[#1D1D1F]/90 backdrop-blur-md text-white text-[13px] font-medium shadow-lg flex items-center gap-2"
+          >
+            <AlertCircle size={15} className="text-[#FF453A] shrink-0" />
+            <span className="truncate">{checkoutToast}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
       {/* 1. Full-Width Apple Header Band (#F5F5F7) */}
       <section className="w-full bg-[#F5F5F7] py-8 sm:py-12">
         <div className="max-w-[1140px] mx-auto px-4 sm:px-6 flex flex-col sm:flex-row sm:items-end justify-between gap-5">
@@ -708,6 +749,7 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
                           Nama Lengkap Penerima
                         </label>
                         <input
+                          id="checkout-field-name"
                           type="text"
                           value={name}
                           onChange={(e) => setName(e.target.value)}
@@ -724,6 +766,7 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
                           Nomor WhatsApp
                         </label>
                         <input
+                          id="checkout-field-phone"
                           type="tel"
                           value={phone}
                           onChange={(e) => setPhone(e.target.value)}
@@ -742,6 +785,7 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
                           Email Konfirmasi
                         </label>
                         <input
+                          id="checkout-field-email"
                           type="email"
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}
@@ -758,6 +802,7 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
                           Kota / Kabupaten
                         </label>
                         <input
+                          id="checkout-field-city"
                           type="text"
                           value={city}
                           onChange={(e) => setCity(e.target.value)}
@@ -803,6 +848,7 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
                         Alamat Lengkap
                       </label>
                       <textarea
+                        id="checkout-field-address"
                         rows={2}
                         value={address}
                         onChange={(e) => setAddress(e.target.value)}
@@ -1029,7 +1075,10 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
                   </div>
 
                   {submitError && (
-                    <div className="p-4 rounded-[18px] bg-white text-[#D70015] text-[13px] flex items-center gap-2.5">
+                    <div
+                      id="checkout-submit-error"
+                      className="p-4 rounded-[18px] bg-white ring-1 ring-[#FF3B30]/30 text-[#FF3B30] text-[13px] flex items-center gap-2.5"
+                    >
                       <AlertCircle size={16} className="shrink-0" />
                       <span>{submitError}</span>
                     </div>
@@ -1050,7 +1099,7 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
                             <p className="text-[13px] font-semibold text-[#1D1D1F]">
                               Voucher {appliedVoucher.kode} aktif
                             </p>
-                            <p className="text-[12px] text-[#D70015] font-medium">
+                            <p className="text-[12px] text-[#1D7F3E] font-medium">
                               Hemat {formatIDR(discountAmount)}
                             </p>
                           </div>
@@ -1066,32 +1115,32 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
                       </div>
                     ) : (
                       <div className="space-y-3">
-                        <div className="flex gap-2">
+                        <div className="flex items-center gap-2 w-full">
                           <input
                             type="text"
-                            placeholder="Masukkan kode (mis. TECHCARE10)"
+                            placeholder="Contoh: TECHCARE10"
                             value={promoCodeInput}
-                            onChange={(e) => setPromoCodeInput(e.target.value)}
-                            className="flex-1 min-h-[44px] px-4 rounded-[12px] bg-[#F5F5F7] text-[14px] text-[#1D1D1F] placeholder:text-[#86868B] uppercase focus:outline-none focus:ring-2 focus:ring-[#0071E3]"
+                            onChange={(e) => setPromoCodeInput(e.target.value.toUpperCase())}
+                            className="flex-1 min-w-0 h-[44px] px-3.5 sm:px-4 rounded-[12px] bg-[#F5F5F7] text-[14px] text-[#1D1D1F] placeholder:text-[#86868B] focus:outline-none focus:ring-2 focus:ring-[#0071E3]"
                           />
                           <button
                             type="button"
                             onClick={() => handleApplyVoucher()}
                             disabled={validatingVoucher}
-                            className="h-[44px] px-5 rounded-[980px] bg-[#1D1D1F] hover:bg-[#323236] text-white text-[13px] font-normal shrink-0 transition-colors cursor-pointer"
+                            className="h-[44px] px-4 sm:px-5 rounded-[980px] bg-[#1D1D1F] hover:bg-[#323236] text-white text-[13px] font-medium shrink-0 transition-colors cursor-pointer"
                           >
                             {validatingVoucher ? 'Cek...' : 'Pakai'}
                           </button>
                         </div>
-                        {voucherError && <p className="text-[12px] text-[#D70015]">{voucherError}</p>}
-                        <div className="flex items-center gap-2 flex-wrap text-[12px] text-[#6E6E73]">
-                          <span>Kode tersedia:</span>
+                        {voucherError && <p className="text-[12px] text-[#FF3B30]">{voucherError}</p>}
+                        <div className="flex items-center gap-1.5 flex-wrap text-[12px] text-[#6E6E73]">
+                          <span className="w-full sm:w-auto">Kode tersedia:</span>
                           {['TECHCARE10', 'UPGRADERAM', 'LAPTOP250K'].map((code) => (
                             <button
                               key={code}
                               type="button"
                               onClick={() => handleApplyVoucher(code)}
-                              className="h-[32px] px-3 rounded-[980px] bg-[#F5F5F7] hover:bg-[#E8E8ED] text-[12px] font-medium text-[#1D1D1F] transition-colors cursor-pointer"
+                              className="h-[30px] px-3 rounded-[980px] bg-[#F5F5F7] hover:bg-[#E8E8ED] text-[11.5px] font-medium text-[#1D1D1F] transition-colors cursor-pointer"
                             >
                               {code}
                             </button>

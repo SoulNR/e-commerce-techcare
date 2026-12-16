@@ -461,17 +461,52 @@ export async function toggleDiscountStatus(id) {
 
 export async function createOrder(payload) {
   if (API_MODE === 'api') {
+    const apiBody = {
+      customer_name: payload.customer?.nama || '',
+      customer_email: payload.customer?.email || '',
+      customer_phone: payload.customer?.telepon || '',
+      shipping_address: payload.customer?.alamat || '',
+      shipping_city: payload.customer?.kota || '',
+      shipping_postal_code: payload.customer?.kodePos || '',
+      shipping_notes: payload.shippingNotes || '',
+      shipping_zone_id: payload.shippingZoneId || payload.shippingZone || 'jabodetabek',
+      courier_id: payload.courierId || payload.kurir || 'jne_reg',
+      coupon_code: payload.kodeDiskon || null,
+      payment_method: payload.paymentMethodKey === 'qris' ? 'qris' : 'bank_transfer',
+      payment_proof_url: payload.paymentProofUrl || null,
+      payment_notes: payload.paymentNotes || null,
+      items: (payload.items || []).map((i) => ({
+        id: i.id,
+        quantity: Math.max(1, Number(i.jumlah || i.quantity) || 1)
+      }))
+    };
+
     try {
       const res = await fetch(`${API_URL}/orders`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(apiBody)
       });
       const json = await res.json();
-      if (res.ok && json.success) return { success: true, data: json.order };
+      if (res.ok && json.success && json.order) {
+        return {
+          success: true,
+          data: {
+            id: json.order.id,
+            nomorPesanan: json.order.order_number,
+            customer: { nama: payload.customer?.nama || 'Pelanggan' },
+            kurir: payload.kurir || json.order.courier || '-',
+            metodeBayar:
+              payload.metodeBayar ||
+              (json.order.payment_method === 'qris' ? 'QRIS Statis (Unggah Bukti)' : 'Transfer Bank'),
+            uniqueCode: json.order.unique_code,
+            total: Number(json.order.total_amount) || payload.total
+          }
+        };
+      }
       return { success: false, error: json.message || 'Gagal membuat pesanan.' };
     } catch {
-      // Lanjutkan fallback lokal jika API offline
+      return { success: false, error: 'Gagal terhubung ke server. Periksa koneksi Anda lalu coba lagi.' };
     }
   }
 
