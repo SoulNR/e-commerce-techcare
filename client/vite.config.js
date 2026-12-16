@@ -9,7 +9,7 @@ export default defineConfig({
       registerType: 'autoUpdate',
       injectRegister: 'inline',
       filename: 'sw-v2.js',
-      includeAssets: ['favicon.svg', 'apple-touch-icon.png', 'logo-mark.png', 'models/macbook-rigged.glb'],
+      includeAssets: ['favicon.svg', 'apple-touch-icon.png', 'logo-mark.png'],
       manifest: {
         name: 'TechCare — Retail IT & Hardware Studio',
         short_name: 'TechCare',
@@ -46,7 +46,7 @@ export default defineConfig({
         clientsClaim: true,
         cleanupOutdatedCaches: true,
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
-        globPatterns: ['**/*.{js,css,html,svg,png,webp,jpg,glb}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,webp,jpg}'],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/i,
@@ -68,7 +68,7 @@ export default defineConfig({
           'vendor-motion': ['framer-motion'],
           'vendor-icons': ['lucide-react'],
           'vendor-firebase': ['firebase/app', 'firebase/auth'],
-          'vendor-3d': ['three', 'lenis']
+          'vendor-scroll': ['lenis']
         }
       }
     }
