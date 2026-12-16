@@ -489,6 +489,12 @@ export async function createOrder(payload) {
       });
       const json = await res.json();
       if (res.ok && json.success && json.order) {
+        if (payload.paymentProofUrl) {
+          await uploadOrderPaymentProof(json.order.order_number, {
+            proofUrl: payload.paymentProofUrl,
+            notes: payload.paymentNotes || ''
+          });
+        }
         return {
           success: true,
           data: {
@@ -691,11 +697,30 @@ export async function getOrderByNumber(nomorPesanan) {
   return { success: true, data: order };
 }
 
+function dataUrlToBlob(dataUrl) {
+  try {
+    const [header, b64] = String(dataUrl || '').split(',');
+    if (!header || !b64) return null;
+    const mimeMatch = header.match(/data:([^;]+);base64/i);
+    const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+    const bin = atob(b64);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) arr[i] = bin.charCodeAt(i);
+    return new Blob([arr], { type: mime });
+  } catch {
+    return null;
+  }
+}
+
 export async function uploadOrderPaymentProof(nomorPesanan, { file = null, proofUrl, notes = '' }) {
-  if (API_MODE === 'api' && file) {
+  if (API_MODE === 'api') {
+    const uploadBlob = file || (proofUrl && String(proofUrl).startsWith('data:') ? dataUrlToBlob(proofUrl) : null);
+    if (!uploadBlob) {
+      return { success: false, error: 'File bukti pembayaran tidak valid.' };
+    }
     try {
       const formData = new FormData();
-      formData.append('payment_proof', file);
+      formData.append('payment_proof', uploadBlob, file?.name || 'payment-proof.jpg');
       if (notes) formData.append('notes', sanitizeText(notes, 250));
       const res = await fetch(`${API_URL}/orders/${encodeURIComponent(nomorPesanan)}/payment-proof`, {
         method: 'POST',
@@ -1007,6 +1032,21 @@ export async function updateOrderStatus(
 }
 
 export async function confirmOrderReceived(orderId) {
+  if (API_MODE === 'api') {
+    try {
+      const res = await fetch(`${API_URL}/orders/${encodeURIComponent(orderId)}/confirm`, {
+        method: 'POST',
+        headers: getAuthHeaders()
+      });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        return await getOrderByNumber(orderId);
+      }
+      return { success: false, error: json.message || 'Gagal mengonfirmasi penerimaan pesanan.' };
+    } catch {
+      return { success: false, error: 'Gagal menghubungi server.' };
+    }
+  }
   return updateOrderStatus(
     orderId,
     'completed',
@@ -1017,6 +1057,22 @@ export async function confirmOrderReceived(orderId) {
 }
 
 export async function cancelOrder(orderId, reason = 'Dibatalkan oleh pembeli sebelum pembayaran.') {
+  if (API_MODE === 'api') {
+    try {
+      const res = await fetch(`${API_URL}/orders/${encodeURIComponent(orderId)}/cancel`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify({ reason })
+      });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        return await getOrderByNumber(orderId);
+      }
+      return { success: false, error: json.message || 'Gagal membatalkan pesanan.' };
+    } catch {
+      return { success: false, error: 'Gagal menghubungi server.' };
+    }
+  }
   const orders = getStored(STORAGE_KEYS.ORDERS, mockOrders);
   const existing = orders.find((o) => o.id === orderId || o.nomorPesanan === orderId);
   if (!existing) return { success: false, error: 'Pesanan tidak ditemukan.' };

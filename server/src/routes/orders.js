@@ -33,4 +33,7 @@ router.post(
 // Cancel unpaid order and restore stock
 router.post('/:orderNumber/cancel', authenticateToken, orderController.cancelOrder);
 
+// Confirm shipped order received by buyer
+router.post('/:orderNumber/confirm', authenticateToken, orderController.confirmOrderReceived);
+
 module.exports = router;

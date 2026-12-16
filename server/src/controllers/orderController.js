@@ -248,10 +248,6 @@ exports.createOrder = async (req, res) => {
     const order_number = generateOrderNumber();
     const chosenMethod = payment_method === 'qris' ? 'qris' : 'bank_transfer';
     const payment_deadline = new Date(Date.now() + 24 * 60 * 60 * 1000);
-    const rawProof = typeof req.body.payment_proof_url === 'string' ? req.body.payment_proof_url.trim() : '';
-    const validProof = /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(rawProof) && rawProof.length <= 6 * 1024 * 1024 ? rawProof : null;
-    const payment_notes = sanitizeText(req.body.payment_notes, 250) || null;
-    const initialStatus = validProof ? 'awaiting_verification' : 'pending';
 
     const [orderResult] = await connection.query(
       `
@@ -259,8 +255,8 @@ exports.createOrder = async (req, res) => {
         order_number, user_id, customer_name, customer_email, customer_phone,
         shipping_address, shipping_city, shipping_postal_code, shipping_zone, shipping_notes,
         courier, total_weight_gram, subtotal, discount_amount, shipping_cost, unique_code,
-        total_amount, payment_method, payment_status, order_status, payment_proof_url, payment_notes, payment_deadline
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        total_amount, payment_method, payment_status, order_status, payment_deadline
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'pending', ?)
     `,
       [
         order_number,
@@ -281,10 +277,6 @@ exports.createOrder = async (req, res) => {
         unique_code,
         total_amount,
         chosenMethod,
-        initialStatus,
-        initialStatus,
-        validProof,
-        payment_notes,
         payment_deadline
       ]
     );
@@ -573,5 +565,35 @@ exports.getMyOrders = async (req, res) => {
   } catch (error) {
     console.error('getMyOrders error:', error);
     return res.status(500).json({ success: false, message: 'Gagal memuat daftar pesanan.' });
+  }
+};
+
+exports.confirmOrderReceived = async (req, res) => {
+  try {
+    const orderNumber = sanitizeText(req.params.orderNumber, 60);
+    const [orders] = await pool.query('SELECT id, user_id, order_status FROM orders WHERE order_number = ?', [
+      orderNumber
+    ]);
+    if (orders.length === 0) {
+      return res.status(404).json({ success: false, message: 'Pesanan tidak ditemukan.' });
+    }
+
+    const order = orders[0];
+    const isAdmin = req.user.role === 'admin';
+    if (!isAdmin && Number(order.user_id) !== Number(req.user.id)) {
+      return res.status(403).json({ success: false, message: 'Akses ditolak.' });
+    }
+    if (order.order_status !== 'shipped') {
+      return res.status(400).json({
+        success: false,
+        message: 'Pesanan hanya dapat dikonfirmasi selesai setelah status Dikirim.'
+      });
+    }
+
+    await pool.query("UPDATE orders SET order_status = 'completed', updated_at = NOW() WHERE id = ?", [order.id]);
+    return res.json({ success: true, message: 'Pesanan telah dikonfirmasi selesai. Garansi toko aktif.' });
+  } catch (error) {
+    console.error('confirmOrderReceived error:', error);
+    return res.status(500).json({ success: false, message: 'Gagal mengonfirmasi penerimaan pesanan.' });
   }
 };
