@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Package, Search, ChevronRight, AlertCircle, Lock, X } from 'lucide-react';
-import { getOrders } from '../services/api';
+import { getOrders, getOrderByNumber } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { formatIDR, formatDate } from '../utils/format';
 import AppleSelect from '../components/AppleSelect';
@@ -113,7 +113,7 @@ export default function OrderHistoryPage({ onSelectOrder, onBackToShop }) {
     );
   });
 
-  const handleQuickTrackSubmit = (e) => {
+  const handleQuickTrackSubmit = async (e) => {
     e.preventDefault();
     setTrackError('');
     const q = searchQuery.trim();
@@ -125,8 +125,13 @@ export default function OrderHistoryPage({ onSelectOrder, onBackToShop }) {
     );
     if (exact) {
       onSelectOrder(exact.nomorPesanan);
+      return;
+    }
+    const res = await getOrderByNumber(q);
+    if (res?.success && res.data?.nomorPesanan) {
+      onSelectOrder(res.data.nomorPesanan);
     } else {
-      setTrackError(`Nomor invoice atau resi "${q}" tidak ditemukan.`);
+      setTrackError(res?.error || `Nomor invoice atau resi "${q}" tidak ditemukan.`);
     }
   };
 
