@@ -102,7 +102,7 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
           if (cancelled) return;
           if (status.state === 'granted') {
             try { sessionStorage.setItem('techcare_gps_prompted', '1'); } catch {}
-            if (!addressRef.current) handleDetectGps();
+            if (!user?.id && !addressRef.current) handleDetectGps();
             return;
           }
           if (status.state === 'denied') return;
@@ -299,8 +299,10 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
       setGpsStatus('error');
       if (err?.code === 1) {
         setGpsMessage('Izin lokasi browser ditolak. Klik ikon gembok di address bar lalu izinkan Lokasi.');
+      } else if (err?.code === 3) {
+        setGpsMessage('Waktu deteksi lokasi habis. Coba lagi atau gunakan Alamat Tersimpan.');
       } else {
-        setGpsMessage('Lokasi perangkat tidak tersedia (umum di PC tanpa chip GPS/Wi-Fi). Pilih Alamat Tersimpan atau isi manual.');
+        setGpsMessage('Browser tidak menerima koordinat dari Windows Location (cek Settings Windows > Privacy > Location > izinkan aplikasi desktop), atau pilih Alamat Tersimpan.');
       }
     };
 
