@@ -343,7 +343,7 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
       return;
     }
     let nextPotong = 0;
-    if (appliedVoucher.tipe === 'persen') {
+    if (appliedVoucher.tipe === 'persen' || appliedVoucher.tipe === 'percent') {
       const pct = Math.min(100, Math.max(0, Number(appliedVoucher.nilai) || 0));
       nextPotong = Math.round((subtotal * pct) / 100);
       if (appliedVoucher.maksDiskon > 0 && nextPotong > appliedVoucher.maksDiskon) {
