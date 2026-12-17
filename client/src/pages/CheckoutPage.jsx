@@ -286,8 +286,17 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
     if (parsed.zoneId) setZoneId(parsed.zoneId);
     setSaveToBook(true);
     setGpsStatus('success');
-    setGpsMessage('✓ Lokasi berhasil dideteksi. Alamat & wilayah diisi otomatis — lengkapi nomor rumah/patokan jika perlu.');
+    setGpsMessage('Lokasi terdeteksi. Lengkapi nomor rumah atau patokan.');
   };
+
+  useEffect(() => {
+    if (gpsStatus !== 'success') return undefined;
+    const t = setTimeout(() => {
+      setGpsStatus('idle');
+      setGpsMessage('');
+    }, 5000);
+    return () => clearTimeout(t);
+  }, [gpsStatus]);
 
   const gpsRunRef = useRef(0);
 
@@ -306,7 +315,7 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
     let lastErr = null;
 
     setGpsStatus('loading');
-    setGpsMessage('Mendeteksi lokasi perangkat...');
+    setGpsMessage('Mencari lokasi...');
 
     const fail = (err) => {
       if (finished || !isCurrent()) return;
@@ -316,7 +325,7 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
       if (err?.code === 1) {
         setGpsMessage('Izin lokasi browser ditolak. Klik ikon gembok di address bar lalu izinkan Lokasi.');
       } else if (err?.code === 3 || !err) {
-        setGpsMessage('Waktu deteksi lokasi habis. Tekan tombol GPS lagi atau gunakan Alamat Tersimpan.');
+        setGpsMessage('Lokasi tidak ditemukan. Coba lagi atau pilih alamat tersimpan.');
       } else {
         setGpsMessage('Browser tidak menerima koordinat dari perangkat (cek Windows Settings > Privacy > Location), atau pilih Alamat Tersimpan.');
       }
@@ -327,7 +336,7 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
       finished = true;
       clearTimeout(watchdog);
       try {
-        setGpsMessage('Lokasi ditemukan, membaca alamat...');
+        setGpsMessage('Mencari alamat...');
         await applyReverseGeocode(pos.coords.latitude, pos.coords.longitude);
       } catch {
         if (!isCurrent()) return;
@@ -719,29 +728,41 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
 
                   {gpsStatus !== 'idle' && gpsMessage && (
                     <div
-                      className={`p-3.5 rounded-[14px] text-[12px] flex items-center justify-between gap-3 ${
-                        gpsStatus === 'error'
-                          ? 'bg-[#FFF9ED] text-[#9A6700] ring-1 ring-[#D97706]/20'
-                          : gpsStatus === 'success'
-                          ? 'bg-[#1D7F3E]/10 text-[#1D7F3E]'
-                          : 'bg-white text-[#6E6E73]'
-                      }`}
+                      role="status"
+                      aria-live="polite"
+                      className="flex items-center gap-3 px-4 py-3 rounded-[14px] bg-white ring-1 ring-black/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
                     >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Navigation size={14} className="shrink-0" />
-                        <span>{gpsMessage}</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setGpsStatus('idle');
-                          setGpsMessage('');
-                        }}
-                        aria-label="Tutup notifikasi GPS"
-                        className="shrink-0 px-1.5 py-0.5 rounded-md hover:bg-black/5 text-current/70 hover:text-current transition-colors cursor-pointer"
+                      <span
+                        className={`shrink-0 w-6 h-6 rounded-full flex items-center justify-center ${
+                          gpsStatus === 'success'
+                            ? 'bg-[#34C759] text-white'
+                            : gpsStatus === 'error'
+                            ? 'bg-[#FF9F0A] text-white'
+                            : 'bg-[#F5F5F7] text-[#0071E3]'
+                        }`}
                       >
-                        ✕
-                      </button>
+                        {gpsStatus === 'success' ? (
+                          <Check size={14} strokeWidth={3} />
+                        ) : gpsStatus === 'error' ? (
+                          <span className="text-[13px] font-bold leading-none">!</span>
+                        ) : (
+                          <Navigation size={13} className="animate-pulse" />
+                        )}
+                      </span>
+                      <p className="flex-1 min-w-0 text-[13px] leading-[1.35] text-[#1D1D1F]">{gpsMessage}</p>
+                      {gpsStatus === 'error' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setGpsStatus('idle');
+                            setGpsMessage('');
+                          }}
+                          aria-label="Tutup"
+                          className="shrink-0 w-7 h-7 -mr-1 rounded-full flex items-center justify-center text-[#86868B] hover:bg-black/5 cursor-pointer"
+                        >
+                          <X size={14} />
+                        </button>
+                      )}
                     </div>
                   )}
 
