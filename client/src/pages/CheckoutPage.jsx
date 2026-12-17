@@ -249,49 +249,84 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
     }
   };
 
-  const handleDetectGps = () => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+  const applyReverseGeocode = async (latitude, longitude, isNetworkFallback = false) => {
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=json&lat=${encodeURIComponent(
+        latitude
+      )}&lon=${encodeURIComponent(longitude)}&accept-language=id`
+    );
+    if (!res.ok) throw new Error('Gagal membaca alamat dari koordinat.');
+    const data = await res.json();
+    const parsed = formatNominatimAddress(data);
+    setSelectedAddressId(null);
+    if (parsed.address && !isNetworkFallback) setAddress(parsed.address);
+    if (parsed.city) setCity(parsed.city);
+    if (parsed.postalCode) setPostalCode(parsed.postalCode);
+    if (parsed.zoneId) setZoneId(parsed.zoneId);
+    setSaveToBook(true);
+    setGpsStatus('success');
+    setGpsMessage(
+      isNetworkFallback
+        ? 'Perkiraan kota & wilayah terdeteksi via jaringan (PC tanpa GPS). Silakan lengkapi alamat jalan & nomor rumah.'
+        : 'Alamat & wilayah diisi otomatis dari GPS. Silakan lengkapi nomor rumah/patokan jika perlu.'
+    );
+  };
+
+  const fallbackIpLocation = async () => {
+    try {
+      const res = await fetch('https://ipwho.is/');
+      if (!res.ok) throw new Error('IP lookup failed');
+      const data = await res.json();
+      if (!data?.success || !data.latitude || !data.longitude) {
+        throw new Error('IP location unavailable');
+      }
+      await applyReverseGeocode(data.latitude, data.longitude, true);
+    } catch {
       setGpsStatus('error');
-      setGpsMessage('Browser tidak mendukung deteksi lokasi GPS.');
-      return;
+      setGpsMessage('Lokasi GPS tidak tersedia saat ini. Silakan isi alamat secara manual.');
     }
+  };
+
+  const handleDetectGps = () => {
     setGpsStatus('loading');
     setGpsMessage('Mendeteksi lokasi perangkat...');
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        try {
-          const { latitude, longitude } = pos.coords;
-          const res = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${encodeURIComponent(
-              latitude
-            )}&lon=${encodeURIComponent(longitude)}&accept-language=id`
-          );
-          if (!res.ok) throw new Error('Gagal membaca alamat dari koordinat.');
-          const data = await res.json();
-          const parsed = formatNominatimAddress(data);
-          setSelectedAddressId(null);
-          if (parsed.address) setAddress(parsed.address);
-          if (parsed.city) setCity(parsed.city);
-          if (parsed.postalCode) setPostalCode(parsed.postalCode);
-          if (parsed.zoneId) setZoneId(parsed.zoneId);
-          setSaveToBook(true);
-          setGpsStatus('success');
-          setGpsMessage('Alamat & wilayah diisi otomatis dari GPS. Silakan lengkapi nomor rumah/patokan jika perlu.');
-        } catch {
-          setGpsStatus('error');
-          setGpsMessage('Koordinat ditemukan, tetapi gagal mengambil nama jalan. Silakan isi alamat secara manual.');
-        }
-      },
-      (err) => {
+
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      fallbackIpLocation();
+      return;
+    }
+
+    const requestGeo = (highAccuracy, onFail) => {
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          try {
+            await applyReverseGeocode(pos.coords.latitude, pos.coords.longitude, false);
+          } catch {
+            setGpsStatus('error');
+            setGpsMessage('Koordinat ditemukan, tetapi gagal mengambil nama jalan. Silakan isi alamat secara manual.');
+          }
+        },
+        onFail,
+        { enableHighAccuracy: highAccuracy, timeout: 8000, maximumAge: highAccuracy ? 60000 : 300000 }
+      );
+    };
+
+    requestGeo(true, (err) => {
+      if (err?.code === 1) {
         setGpsStatus('error');
-        if (err?.code === 1) {
+        setGpsMessage('Izin lokasi ditolak. Aktifkan izin lokasi di browser atau pilih alamat tersimpan.');
+        return;
+      }
+      // Retry tanpa high-accuracy (lebih cocok untuk PC/laptop Windows), lalu fallback IP jika masih gagal
+      requestGeo(false, (err2) => {
+        if (err2?.code === 1) {
+          setGpsStatus('error');
           setGpsMessage('Izin lokasi ditolak. Aktifkan izin lokasi di browser atau pilih alamat tersimpan.');
-        } else {
-          setGpsMessage('Lokasi GPS tidak tersedia saat ini. Silakan isi alamat secara manual.');
+          return;
         }
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
-    );
+        fallbackIpLocation();
+      });
+    });
   };
 
   const handleApplyVoucher = async (codeOverride = null) => {
@@ -1139,7 +1174,7 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
                         <div className="flex items-center gap-2 w-full">
                           <input
                             type="text"
-                            placeholder="Contoh: TECHCARE10"
+                            placeholder="Masukkan kode voucher"
                             value={promoCodeInput}
                             onChange={(e) => setPromoCodeInput(e.target.value.toUpperCase())}
                             className="flex-1 min-w-0 h-[44px] px-3.5 sm:px-4 rounded-[12px] bg-[#F5F5F7] text-[14px] text-[#1D1D1F] placeholder:text-[#86868B] focus:outline-none focus:ring-2 focus:ring-[#0071E3]"
