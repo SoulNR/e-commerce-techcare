@@ -47,7 +47,7 @@ import {
   getBillableWeightKg,
   getShippingOptions
 } from '../data/shipping';
-import { validateDiscount, createOrder } from '../services/api';
+import { validateDiscount, createOrder, getDiscounts } from '../services/api';
 import Reveal from '../components/Reveal';
 
 export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
@@ -163,6 +163,18 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
   const [discountAmount, setDiscountAmount] = useState(0);
   const [voucherError, setVoucherError] = useState('');
   const [validatingVoucher, setValidatingVoucher] = useState(false);
+  const [activeCoupons, setActiveCoupons] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+    getDiscounts().then((res) => {
+      if (!active || !res?.success || !Array.isArray(res.data)) return;
+      setActiveCoupons(res.data.filter((c) => c.aktif !== false && (!c.kuota || (c.terpakai || 0) < c.kuota)));
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [proofPreview, setProofPreview] = useState(null);
   const [paymentNotes, setPaymentNotes] = useState('');
   const [submitError, setSubmitError] = useState('');
@@ -1141,19 +1153,25 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
                           </button>
                         </div>
                         {voucherError && <p className="text-[12px] text-[#FF3B30]">{voucherError}</p>}
-                        <div className="flex items-center gap-1.5 flex-wrap text-[12px] text-[#6E6E73]">
-                          <span className="w-full sm:w-auto">Kode tersedia:</span>
-                          {['TECHCARE10', 'UPGRADERAM', 'LAPTOP250K'].map((code) => (
-                            <button
-                              key={code}
-                              type="button"
-                              onClick={() => handleApplyVoucher(code)}
-                              className="h-[30px] px-3 rounded-[980px] bg-[#F5F5F7] hover:bg-[#E8E8ED] text-[11.5px] font-medium text-[#1D1D1F] transition-colors cursor-pointer"
-                            >
-                              {code}
-                            </button>
-                          ))}
-                        </div>
+                        {activeCoupons.length > 0 ? (
+                          <div className="flex items-center gap-1.5 flex-wrap text-[12px] text-[#6E6E73]">
+                            <span className="w-full sm:w-auto">Kode tersedia:</span>
+                            {activeCoupons.slice(0, 6).map((c) => (
+                              <button
+                                key={c.id || c.kode}
+                                type="button"
+                                onClick={() => handleApplyVoucher(c.kode)}
+                                className="h-[30px] px-3 rounded-[980px] bg-[#F5F5F7] hover:bg-[#E8E8ED] text-[11.5px] font-medium text-[#1D1D1F] transition-colors cursor-pointer"
+                              >
+                                {c.kode}
+                              </button>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="text-[12px] text-[#86868B]">
+                            Belum ada kode promo aktif saat ini.
+                          </p>
+                        )}
                       </div>
                     )}
                   </div>

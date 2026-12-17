@@ -72,21 +72,31 @@ function calculateServerShipping({ rawCourier, rawZone, totalWeightGram, subtota
   };
 }
 
-function calculateServerDiscount(rawCode, subtotal) {
+async function calculateServerDiscount(connection, rawCode, subtotal) {
   const code = String(rawCode || '').trim().toUpperCase();
-  if (!code) return 0;
-  const coupon = SERVER_COUPONS.find((c) => c.code === code);
-  if (!coupon) return 0;
-  if (coupon.expiresAt) {
-    const expiry = new Date(`${coupon.expiresAt}T23:59:59+07:00`);
-    if (!Number.isNaN(expiry.getTime()) && Date.now() > expiry.getTime()) return 0;
+  if (!code) return { discount: 0, couponId: null };
+  const [rows] = await connection.query(
+    'SELECT * FROM coupons WHERE code = ? AND is_active = TRUE LIMIT 1 FOR UPDATE',
+    [code]
+  );
+  if (rows.length > 0) {
+    const c = rows[0];
+    if (c.expires_at && new Date(c.expires_at).getTime() < Date.now() - 86400000) {
+      return { discount: 0, couponId: null };
+    }
+    if (Number(c.quota) > 0 && Number(c.used_count) >= Number(c.quota)) {
+      return { discount: 0, couponId: null };
+    }
+    if (subtotal < Number(c.min_purchase || 0)) {
+      return { discount: 0, couponId: null };
+    }
+    const raw =
+      c.type === 'percent'
+        ? Math.round((subtotal * Number(c.value)) / 100)
+        : Number(c.value);
+    return { discount: Math.max(0, Math.min(raw, subtotal)), couponId: c.id };
   }
-  if (subtotal < coupon.minSpend) return 0;
-  const raw =
-    coupon.type === 'percent'
-      ? Math.min(Math.round((subtotal * coupon.value) / 100), coupon.maxDiscount || Infinity)
-      : coupon.value;
-  return Math.max(0, Math.min(raw, subtotal));
+  return { discount: 0, couponId: null };
 }
 
 function canAccessOrder(order, req, guestEmail) {
@@ -231,8 +241,11 @@ exports.createOrder = async (req, res) => {
       }
     }
 
-    // Hitung diskon & ongkir 100% di server (abaikan angka arbitrary dari client)
-    const safeDiscount = calculateServerDiscount(rawCouponCode, subtotal);
+    // Hitung diskon (dari tabel coupons MySQL) & ongkir 100% di server
+    const { discount: safeDiscount, couponId } = await calculateServerDiscount(connection, rawCouponCode, subtotal);
+    if (couponId && safeDiscount > 0) {
+      await connection.query('UPDATE coupons SET used_count = used_count + 1 WHERE id = ?', [couponId]);
+    }
     const shippingCalc = calculateServerShipping({
       rawCourier,
       rawZone: rawShippingZone,
