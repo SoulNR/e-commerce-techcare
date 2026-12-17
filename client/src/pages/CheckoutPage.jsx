@@ -651,16 +651,29 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
 
                   {gpsStatus !== 'idle' && gpsMessage && (
                     <div
-                      className={`p-3.5 rounded-[14px] text-[12px] flex items-center gap-2 ${
+                      className={`p-3.5 rounded-[14px] text-[12px] flex items-center justify-between gap-3 ${
                         gpsStatus === 'error'
-                          ? 'bg-[#D70015]/10 text-[#D70015]'
+                          ? 'bg-[#FFF9ED] text-[#9A6700] ring-1 ring-[#D97706]/20'
                           : gpsStatus === 'success'
                           ? 'bg-[#1D7F3E]/10 text-[#1D7F3E]'
                           : 'bg-white text-[#6E6E73]'
                       }`}
                     >
-                      <Navigation size={14} className="shrink-0" />
-                      <span>{gpsMessage}</span>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Navigation size={14} className="shrink-0" />
+                        <span>{gpsMessage}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGpsStatus('idle');
+                          setGpsMessage('');
+                        }}
+                        aria-label="Tutup notifikasi GPS"
+                        className="shrink-0 px-1.5 py-0.5 rounded-md hover:bg-black/5 text-current/70 hover:text-current transition-colors cursor-pointer"
+                      >
+                        ✕
+                      </button>
                     </div>
                   )}
 
@@ -787,8 +800,8 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                      <div>
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
+                      <div className="sm:col-span-5">
                         <label className="block text-[13px] font-medium text-[#1D1D1F] mb-1.5">
                           Email Konfirmasi
                         </label>
@@ -805,7 +818,7 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
                         {errors.email && <p className="text-[12px] text-[#D70015] mt-1">{errors.email}</p>}
                       </div>
 
-                      <div>
+                      <div className="sm:col-span-5">
                         <label className="block text-[13px] font-medium text-[#1D1D1F] mb-1.5">
                           Kota / Kabupaten
                         </label>
@@ -822,7 +835,7 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
                         {errors.city && <p className="text-[12px] text-[#D70015] mt-1">{errors.city}</p>}
                       </div>
 
-                      <div>
+                      <div className="sm:col-span-2">
                         <label className="block text-[13px] font-medium text-[#1D1D1F] mb-1.5">
                           Kode Pos
                         </label>
@@ -832,7 +845,7 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
                           onChange={(e) => setPostalCode(e.target.value)}
                           placeholder="12190"
                           maxLength={10}
-                          className="w-full min-h-[44px] px-4 rounded-[12px] bg-white text-[14px] text-[#1D1D1F] placeholder:text-[#86868B] focus:outline-none focus:ring-2 focus:ring-[#0071E3]"
+                          className="w-full min-h-[44px] px-3.5 rounded-[12px] bg-white text-[14px] text-[#1D1D1F] placeholder:text-[#86868B] focus:outline-none focus:ring-2 focus:ring-[#0071E3]"
                         />
                       </div>
                     </div>
