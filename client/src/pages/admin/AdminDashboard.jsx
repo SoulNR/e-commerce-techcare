@@ -1151,10 +1151,10 @@ export default function AdminDashboard({ onBackToShop, onViewOrder }) {
           >
             <span className="text-[12px] font-medium text-[#6E6E73] block">Inventaris &amp; Akun</span>
             <p className="text-[20px] sm:text-[24px] font-semibold tracking-[-0.02em] text-[#1D1D1F] tabular-nums">
-              {totalInventoryUnits} unit
+              {products.length} produk
             </p>
             <span className="text-[12px] text-[#86868B] block">
-              {products.length} SKU · {usersList.length} akun · {activeDiscountsCount} promo
+              {totalInventoryUnits} unit stok · {usersList.length} akun · {activeDiscountsCount} promo
             </span>
           </button>
         </section>
