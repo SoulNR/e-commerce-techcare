@@ -337,6 +337,7 @@ function MainApp() {
             >
               <CheckoutPage
                 onBackToCart={() => handleNavigate('shop')}
+                onBackToShop={() => handleNavigate('shop')}
                 onOrderCompleted={handleOpenOrderDetail}
               />
             </motion.div>

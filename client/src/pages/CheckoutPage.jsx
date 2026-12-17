@@ -50,7 +50,7 @@ import {
 import { validateDiscount, createOrder } from '../services/api';
 import Reveal from '../components/Reveal';
 
-export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
+export default function CheckoutPage({ onBackToCart, onBackToShop, onOrderCompleted }) {
   const { items, subtotal, clearCart } = useCart();
   const { user, isGuest, isAdmin, openAuthModal } = useAuth();
 
@@ -542,7 +542,7 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
           </div>
           <button
             type="button"
-            onClick={onBackToShop}
+            onClick={onBackToShop || onBackToCart}
             className="w-full h-[46px] rounded-[980px] bg-[#1D1D1F] hover:bg-[#333336] text-white text-[15px] font-normal transition-colors cursor-pointer"
           >
             Kembali ke Katalog
