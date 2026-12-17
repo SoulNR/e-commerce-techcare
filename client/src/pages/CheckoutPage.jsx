@@ -128,6 +128,8 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
     setPostalCode(addr.postalCode || '');
     setZoneId(addr.zoneId || 'jabodetabek');
     setErrors({});
+    setGpsStatus('idle');
+    setGpsMessage('');
   };
 
   useEffect(() => {
@@ -249,7 +251,7 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
     }
   };
 
-  const applyReverseGeocode = async (latitude, longitude, isNetworkFallback = false) => {
+  const applyReverseGeocode = async (latitude, longitude) => {
     const res = await fetch(
       `https://nominatim.openstreetmap.org/reverse?format=json&lat=${encodeURIComponent(
         latitude
@@ -259,48 +261,30 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
     const data = await res.json();
     const parsed = formatNominatimAddress(data);
     setSelectedAddressId(null);
-    if (parsed.address && !isNetworkFallback) setAddress(parsed.address);
+    if (parsed.address) setAddress(parsed.address);
     if (parsed.city) setCity(parsed.city);
     if (parsed.postalCode) setPostalCode(parsed.postalCode);
     if (parsed.zoneId) setZoneId(parsed.zoneId);
     setSaveToBook(true);
     setGpsStatus('success');
-    setGpsMessage(
-      isNetworkFallback
-        ? 'Perkiraan kota & wilayah terdeteksi via jaringan (PC tanpa GPS). Silakan lengkapi alamat jalan & nomor rumah.'
-        : 'Alamat & wilayah diisi otomatis dari GPS. Silakan lengkapi nomor rumah/patokan jika perlu.'
-    );
-  };
-
-  const fallbackIpLocation = async () => {
-    try {
-      const res = await fetch('https://ipwho.is/');
-      if (!res.ok) throw new Error('IP lookup failed');
-      const data = await res.json();
-      if (!data?.success || !data.latitude || !data.longitude) {
-        throw new Error('IP location unavailable');
-      }
-      await applyReverseGeocode(data.latitude, data.longitude, true);
-    } catch {
-      setGpsStatus('error');
-      setGpsMessage('Lokasi GPS tidak tersedia saat ini. Silakan isi alamat secara manual.');
-    }
+    setGpsMessage('Alamat & wilayah diisi otomatis dari GPS. Silakan lengkapi nomor rumah/patokan jika perlu.');
   };
 
   const handleDetectGps = () => {
-    setGpsStatus('loading');
-    setGpsMessage('Mendeteksi lokasi perangkat...');
-
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      fallbackIpLocation();
+      setGpsStatus('error');
+      setGpsMessage('Browser tidak mendukung deteksi lokasi GPS.');
       return;
     }
+
+    setGpsStatus('loading');
+    setGpsMessage('Mendeteksi lokasi perangkat...');
 
     const requestGeo = (highAccuracy, onFail) => {
       navigator.geolocation.getCurrentPosition(
         async (pos) => {
           try {
-            await applyReverseGeocode(pos.coords.latitude, pos.coords.longitude, false);
+            await applyReverseGeocode(pos.coords.latitude, pos.coords.longitude);
           } catch {
             setGpsStatus('error');
             setGpsMessage('Koordinat ditemukan, tetapi gagal mengambil nama jalan. Silakan isi alamat secara manual.');
@@ -311,21 +295,22 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
       );
     };
 
+    const handleGeoError = (err) => {
+      setGpsStatus('error');
+      if (err?.code === 1) {
+        setGpsMessage('Izin lokasi browser ditolak. Klik ikon gembok di address bar lalu izinkan Lokasi.');
+      } else {
+        setGpsMessage('Lokasi perangkat tidak tersedia (umum di PC tanpa chip GPS/Wi-Fi). Pilih Alamat Tersimpan atau isi manual.');
+      }
+    };
+
     requestGeo(true, (err) => {
       if (err?.code === 1) {
-        setGpsStatus('error');
-        setGpsMessage('Izin lokasi ditolak. Aktifkan izin lokasi di browser atau pilih alamat tersimpan.');
+        handleGeoError(err);
         return;
       }
-      // Retry tanpa high-accuracy (lebih cocok untuk PC/laptop Windows), lalu fallback IP jika masih gagal
-      requestGeo(false, (err2) => {
-        if (err2?.code === 1) {
-          setGpsStatus('error');
-          setGpsMessage('Izin lokasi ditolak. Aktifkan izin lokasi di browser atau pilih alamat tersimpan.');
-          return;
-        }
-        fallbackIpLocation();
-      });
+      // Retry tanpa high-accuracy untuk laptop/Wi-Fi; jangan fallback ke IP karena IP ISP sering meleset ke kota lain
+      requestGeo(false, handleGeoError);
     });
   };
 
