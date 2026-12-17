@@ -317,7 +317,7 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
   };
 
   const handleApplyVoucher = async (codeOverride = null) => {
-    const code = (codeOverride ?? promoCodeInput).trim();
+    const code = (codeOverride ?? promoCodeInput).trim().toUpperCase();
     if (!code) return;
     setPromoCodeInput(code);
     setValidatingVoucher(true);
@@ -1163,8 +1163,13 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
                             type="text"
                             placeholder="Masukkan kode voucher"
                             value={promoCodeInput}
-                            onChange={(e) => setPromoCodeInput(e.target.value.toUpperCase())}
-                            className="flex-1 min-w-0 h-[44px] px-3.5 sm:px-4 rounded-[12px] bg-[#F5F5F7] text-[14px] text-[#1D1D1F] placeholder:text-[#86868B] focus:outline-none focus:ring-2 focus:ring-[#0071E3]"
+                            onChange={(e) => setPromoCodeInput(e.target.value)}
+                            autoComplete="off"
+                            autoCorrect="off"
+                            autoCapitalize="characters"
+                            spellCheck={false}
+                            enterKeyHint="done"
+                            className="flex-1 min-w-0 h-[44px] px-3.5 sm:px-4 rounded-[12px] bg-[#F5F5F7] text-[16px] sm:text-[14px] uppercase placeholder:normal-case text-[#1D1D1F] placeholder:text-[#86868B] focus:outline-none focus:ring-2 focus:ring-[#0071E3]"
                           />
                           <button
                             type="button"
