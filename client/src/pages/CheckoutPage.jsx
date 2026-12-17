@@ -216,7 +216,20 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
   const handleNextStep1 = async (e) => {
     e.preventDefault();
     if (validateStep1()) {
-      if (saveToBook) {
+      const norm = (v) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      const duplicate = !selectedAddressId
+        ? savedAddresses.find(
+            (a) =>
+              norm(a.address) === norm(address) &&
+              norm(a.city) === norm(city) &&
+              norm(a.postalCode) === norm(postalCode)
+          )
+        : null;
+      if (duplicate) {
+        // Alamat sama persis sudah tersimpan: jangan buat kartu baru
+        setSelectedAddressId(duplicate.id);
+        setSaveToBook(false);
+      } else if (saveToBook) {
         const nextList = await saveAddressApi(user?.id, {
           id: selectedAddressId || undefined,
           label: addressLabel || 'Alamat',
