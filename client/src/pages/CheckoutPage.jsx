@@ -291,7 +291,7 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
           }
         },
         onFail,
-        { enableHighAccuracy: highAccuracy, timeout: 8000, maximumAge: highAccuracy ? 60000 : 300000 }
+        { enableHighAccuracy: highAccuracy, timeout: highAccuracy ? 8000 : 20000, maximumAge: highAccuracy ? 60000 : 300000 }
       );
     };
 
