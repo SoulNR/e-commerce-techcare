@@ -128,8 +128,6 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
     setPostalCode(addr.postalCode || '');
     setZoneId(addr.zoneId || 'jabodetabek');
     setErrors({});
-    setGpsStatus('idle');
-    setGpsMessage('');
   };
 
   useEffect(() => {
@@ -252,13 +250,21 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
   };
 
   const applyReverseGeocode = async (latitude, longitude) => {
-    const res = await fetch(
-      `https://nominatim.openstreetmap.org/reverse?format=json&lat=${encodeURIComponent(
-        latitude
-      )}&lon=${encodeURIComponent(longitude)}&accept-language=id`
-    );
-    if (!res.ok) throw new Error('Gagal membaca alamat dari koordinat.');
-    const data = await res.json();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    let data;
+    try {
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?format=json&lat=${encodeURIComponent(
+          latitude
+        )}&lon=${encodeURIComponent(longitude)}&accept-language=id`,
+        { signal: controller.signal }
+      );
+      if (!res.ok) throw new Error('Gagal membaca alamat dari koordinat.');
+      data = await res.json();
+    } finally {
+      clearTimeout(timer);
+    }
     const parsed = formatNominatimAddress(data);
     setSelectedAddressId(null);
     if (parsed.address) setAddress(parsed.address);
@@ -267,8 +273,10 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
     if (parsed.zoneId) setZoneId(parsed.zoneId);
     setSaveToBook(true);
     setGpsStatus('success');
-    setGpsMessage('Alamat & wilayah diisi otomatis dari GPS. Silakan lengkapi nomor rumah/patokan jika perlu.');
+    setGpsMessage('✓ Lokasi berhasil dideteksi. Alamat & wilayah diisi otomatis — lengkapi nomor rumah/patokan jika perlu.');
   };
+
+  const gpsRunRef = useRef(0);
 
   const handleDetectGps = () => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
@@ -277,43 +285,68 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
       return;
     }
 
+    // Setiap klik memulai proses baru; proses lama yang masih menggantung diabaikan
+    const runId = ++gpsRunRef.current;
+    const isCurrent = () => gpsRunRef.current === runId;
+    let finished = false;
+    let failures = 0;
+    let lastErr = null;
+
     setGpsStatus('loading');
     setGpsMessage('Mendeteksi lokasi perangkat...');
 
-    const requestGeo = (highAccuracy, onFail) => {
-      navigator.geolocation.getCurrentPosition(
-        async (pos) => {
-          try {
-            await applyReverseGeocode(pos.coords.latitude, pos.coords.longitude);
-          } catch {
-            setGpsStatus('error');
-            setGpsMessage('Koordinat ditemukan, tetapi gagal mengambil nama jalan. Silakan isi alamat secara manual.');
-          }
-        },
-        onFail,
-        { enableHighAccuracy: highAccuracy, timeout: highAccuracy ? 8000 : 20000, maximumAge: highAccuracy ? 60000 : 300000 }
-      );
-    };
-
-    const handleGeoError = (err) => {
+    const fail = (err) => {
+      if (finished || !isCurrent()) return;
+      finished = true;
+      clearTimeout(watchdog);
       setGpsStatus('error');
       if (err?.code === 1) {
         setGpsMessage('Izin lokasi browser ditolak. Klik ikon gembok di address bar lalu izinkan Lokasi.');
-      } else if (err?.code === 3) {
-        setGpsMessage('Waktu deteksi lokasi habis. Coba lagi atau gunakan Alamat Tersimpan.');
+      } else if (err?.code === 3 || !err) {
+        setGpsMessage('Waktu deteksi lokasi habis. Tekan tombol GPS lagi atau gunakan Alamat Tersimpan.');
       } else {
-        setGpsMessage('Browser tidak menerima koordinat dari Windows Location (cek Settings Windows > Privacy > Location > izinkan aplikasi desktop), atau pilih Alamat Tersimpan.');
+        setGpsMessage('Browser tidak menerima koordinat dari perangkat (cek Windows Settings > Privacy > Location), atau pilih Alamat Tersimpan.');
       }
     };
 
-    requestGeo(true, (err) => {
+    const onSuccess = async (pos) => {
+      if (finished || !isCurrent()) return;
+      finished = true;
+      clearTimeout(watchdog);
+      try {
+        setGpsMessage('Lokasi ditemukan, membaca alamat...');
+        await applyReverseGeocode(pos.coords.latitude, pos.coords.longitude);
+      } catch {
+        if (!isCurrent()) return;
+        setGpsStatus('error');
+        setGpsMessage('Koordinat ditemukan, tetapi gagal mengambil nama jalan. Silakan isi alamat secara manual.');
+      }
+    };
+
+    const onError = (err) => {
+      failures += 1;
+      lastErr = err;
       if (err?.code === 1) {
-        handleGeoError(err);
+        fail(err);
         return;
       }
-      // Retry tanpa high-accuracy untuk laptop/Wi-Fi; jangan fallback ke IP karena IP ISP sering meleset ke kota lain
-      requestGeo(false, handleGeoError);
+      if (failures >= 2) fail(lastErr);
+    };
+
+    // Jalankan akurasi tinggi (GPS/HP) dan akurasi rendah (Wi-Fi/jaringan PC) bersamaan; yang pertama berhasil dipakai
+    navigator.geolocation.getCurrentPosition(onSuccess, onError, {
+      enableHighAccuracy: true,
+      timeout: 10000,
+      maximumAge: 300000,
     });
+    navigator.geolocation.getCurrentPosition(onSuccess, onError, {
+      enableHighAccuracy: false,
+      timeout: 12000,
+      maximumAge: 600000,
+    });
+
+    // Pengaman: jangan pernah menggantung di "Mendeteksi..." lebih dari 15 detik
+    const watchdog = setTimeout(() => fail(null), 15000);
   };
 
   const handleApplyVoucher = async (codeOverride = null) => {
@@ -725,7 +758,11 @@ export default function CheckoutPage({ onBackToCart, onOrderCompleted }) {
                           return (
                             <div
                               key={addr.id}
-                              onClick={() => applySavedAddress(addr)}
+                              onClick={() => {
+                                applySavedAddress(addr);
+                                setGpsStatus('idle');
+                                setGpsMessage('');
+                              }}
                               role="button"
                               tabIndex={0}
                               onKeyDown={(e) => {
