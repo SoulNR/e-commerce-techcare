@@ -110,7 +110,7 @@ function buildOtpEmailHtml({ otpCode, deviceSummary = 'Perangkat Web', logoUrl =
       <div style="font-size:36px;font-weight:700;letter-spacing:10px;color:#1D1D1F;font-variant-numeric:tabular-nums;padding-left:10px;user-select:all;-webkit-user-select:all;">${otpCode}</div>
     </div>
     ${/^https?:\/\//i.test(magicLinkUrl) ? `<div style="text-align:center;margin-bottom:20px;">
-      <a href="${magicLinkUrl}" style="display:inline-block;background:#0071E3;color:#FFFFFF;text-decoration:none;font-size:14px;font-weight:600;padding:12px 26px;border-radius:980px;">Masuk Langsung (1 Klik)</a>
+      <a href="${magicLinkUrl}" style="display:inline-block;background:#0071E3;color:#FFFFFF;text-decoration:none;font-size:14px;font-weight:600;padding:12px 26px;border-radius:980px;">Masuk Langsung</a>
     </div>` : ''}
     <div style="background:#FAFAFC;border-radius:14px;padding:12px 14px;margin-bottom:20px;border:1px solid #EFEFF4;font-size:12px;color:#424245;line-height:1.5;">
       <div><strong>Perangkat:</strong> ${safeDevice}</div>
