@@ -18,7 +18,7 @@ Proyek ini dibangun dengan pendekatan *mobile-first* & **PWA**, estetika monokro
   - **Pelacakan & Privasi Tamu**: Tamu dapat melacak status pesanan memakai nomor invoice/resi dengan penyamaran otomatis data pribadi (*PII masking*), dan wajib masuk/daftar sebelum menyelesaikan checkout.
 - **Buyer (Pembeli)**:
   - Pendaftaran akun buyer baru dengan nama, email, password (ter-hash aman), dan nomor WhatsApp.
-  - Akses *Checkout* dengan **kalkulator ongkir otomatis 8 zona wilayah Indonesia** (JNE, J&T, SiCepat, atau ambil di Workshop Depok), klaim voucher promo (`TECHCARE10`), serta unggah bukti transfer.
+  - Akses *Checkout* dengan **kalkulator ongkir otomatis 8 zona wilayah Indonesia** (JNE, J&T, SiCepat, atau ambil di Workshop Depok), klaim voucher promo, serta unggah bukti transfer.
   - Pelacakan riwayat pesanan dengan filter segmen (*Semua*, *Diproses*, *Dikirim*, *Selesai*) dan progress bar real-time.
 - **Admin (Pengelola Toko)**:
   - **Dashboard Eksekutif**: Ringkasan omzet lunas, pesanan perlu verifikasi bukti, peringatan stok menipis, distribusi status pesanan, inventaris produk aktif, serta **Backup DB (`.sql`)** & **Export Laporan (`.xlsx` / `.csv`)**.
